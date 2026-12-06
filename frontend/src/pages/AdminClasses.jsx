@@ -470,3 +470,4 @@ export function Enrollment() {
 export function AdminAttendance() {
   return <AttendanceManagement admin />;
 }
+

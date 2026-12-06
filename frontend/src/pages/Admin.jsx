@@ -253,3 +253,4 @@ export function Reports() {
 export function ExaminationResults() {
   return <MarksEntry admin update />;
 }
+
