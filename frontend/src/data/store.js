@@ -71,3 +71,4 @@ window.addEventListener("stsms-clear-data", () => {
   state = { data: empty(), userId: null, loading: false, error: "" };
   emit();
 });
+

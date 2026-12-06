@@ -461,4 +461,5 @@ export function Receipt() {
       )}
     </>
   );
+  
 }
