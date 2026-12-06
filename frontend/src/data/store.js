@@ -1,29 +1,73 @@
 import { useSyncExternalStore } from "react";
-import { initialData } from "./mock";
-
-const key = "stsms-demo-v1";
+import { api, allRecords } from "../lib/api";
+import { currentUser } from "./session";
+const empty = () => ({
+  users: [],
+  students: [],
+  teachers: [],
+  subjects: [],
+  classes: [],
+  attendance: [],
+  fees: [],
+  payments: [],
+  examinations: [],
+  announcements: [],
+  summary: null,
+});
+let state = { data: empty(), userId: null, loading: false, error: "" };
+let generation = 0;
 const listeners = new Set();
-let data = structuredClone(initialData);
-try {
-  const saved = JSON.parse(localStorage.getItem(key));
-  if (saved?.students && saved?.payments) data = { ...data, ...saved };
-} catch {
-  /* A blocked or invalid storage entry falls back to the fixtures. */
-}
-const subscribe = (listener) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+const emit = () => listeners.forEach((fn) => fn());
+const subscribe = (fn) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
 };
-export function useData() {
-  return useSyncExternalStore(subscribe, () => data);
+export const useData = () => useSyncExternalStore(subscribe, () => state.data);
+export const useDataState = () => useSyncExternalStore(subscribe, () => state);
+export async function loadData() {
+  const user = currentUser();
+  if (!user) return;
+  const version = ++generation;
+  state = { ...state, loading: true, error: "" };
+  emit();
+  try {
+    const resources = [
+      "students",
+      "teachers",
+      "subjects",
+      "classes",
+      "attendance",
+      "examinations",
+      "announcements",
+      ...(user.role === "admin" ? ["users"] : []),
+      ...(user.role !== "teacher" ? ["fees", "payments"] : []),
+    ];
+    const rows = await Promise.all(
+      resources.map(async (key) => [key, await allRecords("/" + key)]),
+    );
+    const { data: summary } = await api("/reports/dashboard");
+    if (version !== generation) return;
+    state = {
+      data: { ...empty(), ...Object.fromEntries(rows), summary },
+      userId: user.id,
+      loading: false,
+      error: "",
+    };
+    emit();
+  } catch (error) {
+    if (version !== generation) return;
+    state = { ...state, loading: false, error: error.message };
+    emit();
+    throw error;
+  }
 }
-export function updateData(updater) {
-  const next = updater(structuredClone(data));
-  // Persist before publishing so a failed write never displays a false success.
-  localStorage.setItem(key, JSON.stringify(next));
-  data = next;
-  listeners.forEach((listener) => listener());
+export async function mutate(path, method, body) {
+  const result = await api(path, { method, body });
+  await loadData().catch(() => {});
+  return result.data;
 }
-export function resetDemo() {
-  updateData(() => structuredClone(initialData));
-}
+window.addEventListener("stsms-clear-data", () => {
+  generation++;
+  state = { data: empty(), userId: null, loading: false, error: "" };
+  emit();
+});
