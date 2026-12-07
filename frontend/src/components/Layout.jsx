@@ -1,3 +1,4 @@
+import { useSession, logout as signOut } from "../data/session";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Link,
@@ -6,18 +7,28 @@ import {
   useNavigate,
   useParams,
 } from "react-router-dom";
-import { navigation, roleInfo } from "../data/mock";
-import { Avatar, Icon, Logo, Modal, Button, SearchBox } from "./ui";
+import { navigation, roleInfo } from "../data/navigation";
+import { Avatar, Icon, Modal, Button, SearchBox } from "./ui";
+import InstituteLogo from "./InstituteLogo";
 import { PanelLeftClose, PanelLeftOpen, Info } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import useSidebarPreferences from "../hooks/useSidebarPreferences";
 import SidebarNavItem from "./SidebarNavItem";
+import useAction from "../hooks/useAction";
+import "./dashboard.css";
 
 export default function Layout() {
   const { role } = useParams();
-  const info = roleInfo[role];
+  const { user } = useSession();
+  const logoutAction = useAction();
+  const info = {
+    ...roleInfo[role],
+    id: user?.username || "",
+    name: user?.profile.name || "",
+  };
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const dashboard = pathname === `/${role}/dashboard`;
   const contentRef = useRef(null);
   const drawerRef = useRef(null);
   const previousPath = useRef(pathname);
@@ -31,7 +42,8 @@ export default function Layout() {
     const content = contentRef.current;
     if (content) {
       content.scrollTop = 0;
-      if (previousPath.current !== pathname) content.focus({ preventScroll: true });
+      if (previousPath.current !== pathname)
+        content.focus({ preventScroll: true });
     }
     previousPath.current = pathname;
   }, [pathname]);
@@ -52,14 +64,16 @@ export default function Layout() {
   }, []);
   if (!info) return null;
   function logout() {
-    sessionStorage.removeItem("stsms-role");
-    navigate(`/${role}/login`);
+    logoutAction.run(async () => {
+      await signOut();
+      navigate(`/${role}/login`);
+    }, "");
   }
   const renderNavigation = (compact = false) => (
     <>
       <div className="sidebar-logo">
-        <Link to="/" aria-label="STSMS portal selector">
-          <Logo />
+        <Link to="/" aria-label="Ziyora portal selector">
+          <InstituteLogo compact={compact} decorative />
         </Link>
         <button
           className="drawer-close icon-button"
@@ -70,42 +84,76 @@ export default function Layout() {
         </button>
       </div>
       <div className="sidebar-person">
-        <Avatar text={info.initials} />
+        <Avatar user={user} alt={compact ? info.name : ""} />
         <div className="sidebar-person-details" aria-hidden={compact}>
           <strong>{info.name}</strong>
-          <small>{info.id}</small>
+          <small>{dashboard && role === "admin" ? info.label : info.id}</small>
         </div>
       </div>
-      <p className="menu-label" aria-hidden={compact}>Menu</p>
+      <p className="menu-label" aria-hidden={compact}>
+        Menu
+      </p>
       <nav aria-label={`${info.label} navigation`}>
         {navigation[role].map(([slug, label, icon]) => (
           <div key={slug}>
-            {slug === "notifications" && <p className="menu-label" aria-hidden={compact}>Help</p>}
-            <SidebarNavItem to={`/${role}/${slug}`} label={label} icon={icon}
-              compact={compact} onClick={() => setOpen(false)} />
+            {slug === "notifications" && (
+              <p className="menu-label" aria-hidden={compact}>
+                Help
+              </p>
+            )}
+            <SidebarNavItem
+              to={`/${role}/${slug}`}
+              label={label}
+              icon={icon}
+              compact={compact}
+              onClick={() => setOpen(false)}
+            />
           </div>
         ))}
-        {role !== "student" && <p className="menu-label" aria-hidden={compact}>Help</p>}
-        <SidebarNavItem label="Logout" icon="logout" compact={compact} onClick={logout} />
+        {role !== "student" && (
+          <p className="menu-label" aria-hidden={compact}>
+            Help
+          </p>
+        )}
+        <SidebarNavItem
+          label="Logout"
+          icon="logout"
+          loading={logoutAction.busy}
+          compact={compact}
+          onClick={logout}
+        />
       </nav>
     </>
   );
   return (
     <div
-      className={`app-shell w-full h-dvh flex overflow-hidden role-${role}${sidebar.collapsed ? " sidebar-collapsed" : ""}${sidebar.resizing ? " sidebar-resizing" : ""}`}
+      className={`app-shell workspace-shell w-full h-dvh flex overflow-hidden role-${role}${sidebar.collapsed ? " sidebar-collapsed" : ""}${sidebar.resizing ? " sidebar-resizing" : ""}`}
       style={{ "--sidebar-width": `${sidebar.width}px` }}
     >
       <aside id="desktop-navigation" className="desktop-sidebar shrink-0">
-        <div className="sidebar-inner">{renderNavigation(sidebar.collapsed)}</div>
+        <div className="sidebar-inner">
+          {renderNavigation(sidebar.collapsed)}
+        </div>
         <div className="sidebar-resize-handle" {...sidebar.separatorProps} />
       </aside>
       <div className="main-column flex-1 min-w-0 min-h-0 overflow-hidden">
         <header className="app-header">
-          <button type="button" className="sidebar-toggle icon-button"
-            aria-label={sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          <button
+            type="button"
+            className="sidebar-toggle icon-button"
+            aria-label={
+              sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"
+            }
             title={sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-expanded={!sidebar.collapsed} aria-controls="desktop-navigation" onClick={sidebar.toggle}>
-            {sidebar.collapsed ? <PanelLeftOpen size={20} aria-hidden="true" /> : <PanelLeftClose size={20} aria-hidden="true" />}
+            aria-expanded={!sidebar.collapsed}
+            aria-controls="desktop-navigation"
+            onClick={sidebar.toggle}
+          >
+            {sidebar.collapsed ? (
+              <PanelLeftOpen size={20} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={20} aria-hidden="true" />
+            )}
           </button>
           <button
             className="mobile-menu icon-button"
@@ -116,8 +164,8 @@ export default function Layout() {
           >
             <Icon name="menu" />
           </button>
-          <Link className="mobile-logo" to="/">
-            <Logo />
+          <Link className="mobile-logo" to="/" aria-label="Ziyora portal selector">
+            <InstituteLogo compact decorative />
           </Link>
           <div className="header-search">
             <SearchBox
@@ -155,15 +203,17 @@ export default function Layout() {
               <Icon name="bell" />
             </Link>
             <ThemeToggle />
-            <button
-              className="icon-button desktop-action"
-              aria-label="Demo information"
-              onClick={() => setDemo(true)}
-            >
-              <Info size={18} aria-hidden="true" />
-            </button>
-            <Link className="profile-link" to={`/${role}/my-profile`}>
-              <Avatar text={info.initials} />
+            {!dashboard && (
+              <button
+                className="icon-button desktop-action"
+                aria-label="System information"
+                onClick={() => setDemo(true)}
+              >
+                <Info size={18} aria-hidden="true" />
+              </button>
+            )}
+            <Link className="profile-link" to={`/${role}/my-profile`} aria-label="My Profile">
+              <Avatar user={user} alt="" />
               <strong>{info.name}</strong>
             </Link>
           </div>
@@ -176,6 +226,7 @@ export default function Layout() {
           aria-label="Page content"
         >
           <div key={pathname} className="page-enter">
+            {logoutAction.error && <p role="alert">{logoutAction.error}</p>}
             <Outlet />
           </div>
         </main>
@@ -194,15 +245,14 @@ export default function Layout() {
         <div className="mobile-drawer">{renderNavigation()}</div>
       </dialog>
       {demo && (
-        <Modal title="Frontend demo" onClose={() => setDemo(false)}>
+        <Modal title="STSMS prototype" onClose={() => setDemo(false)}>
           <p>
-            All records and changes are stored in this browser only. Login is a
-            demo; no server authentication, email, bank payment, or file upload
-            service is connected.
+            Records are loaded from the STSMS server. Access follows your
+            account role and class assignments.
           </p>
           <p className="mt-4">
-            Use fictional information. This preview is not an institutional
-            system of record.
+            Students can submit bank transfer slips for review. Contact the
+            institute for online payment or account recovery assistance.
           </p>
           <Button className="mt-5" onClick={() => setDemo(false)}>
             Close

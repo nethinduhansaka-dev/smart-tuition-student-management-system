@@ -1,5 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useRecordLoading } from "../data/recordLoading";
+import { useSession } from "../data/session";
+import { ButtonLoader, DashboardSkeleton, TableSkeleton } from "./Loading";
+import { avatarSources } from "../lib/avatarUtils";
+import { initials } from "../lib/utils";
 import {
   LayoutDashboard,
   User,
@@ -51,6 +56,7 @@ import {
   LogIn,
   Plus,
   Trash2,
+  Camera,
 } from "lucide-react";
 
 const icons = {
@@ -104,25 +110,82 @@ const icons = {
   login: LogIn,
   plus: Plus,
   trash: Trash2,
+  camera: Camera,
 };
 export function Icon({ name, size = 18, ...props }) {
   const Glyph = icons[name] || FileText;
   return <Glyph size={size} strokeWidth={1.65} aria-hidden="true" {...props} />;
 }
-export function Logo({ subtitle = false }) {
+export function Avatar({ user, preview, ...props }) {
+  const { user: current } = useSession();
+  const person = user?.id && user.id === current?.id ? current : user;
+  const sources = avatarSources(person, preview);
   return (
-    <div className="logo">
-      <span className="logo-mark">S</span>
-      <div>
-        <strong>STSMS</strong>
-        {subtitle && <small>Smart Tuition Student Management System</small>}
-      </div>
-    </div>
+    <AvatarImage
+      key={JSON.stringify([person?.id, sources])}
+      name={person?.profile?.name}
+      sources={sources}
+      {...props}
+    />
   );
 }
-export function Avatar({ text, large = false }) {
+
+export function PersonName({ person }) {
   return (
-    <span className={`avatar ${large ? "avatar-large" : ""}`}>{text}</span>
+    <span className="table-name">
+      <Avatar user={person} alt="" loading="lazy" />
+      <span>{person.profile.name}</span>
+    </span>
+  );
+}
+
+function AvatarImage({
+  sources,
+  name,
+  text = initials(name || ""),
+  large = false,
+  shape = "circle",
+  size,
+  className = "",
+  alt = name ? `${name} profile avatar` : "Profile avatar",
+  loading = "eager",
+  onImageStatus,
+}) {
+  const [index, setIndex] = useState(0);
+  const [loaded, setLoaded] = useState(null);
+  const src = sources[index];
+  return (
+    <span
+      className={`avatar${large ? " avatar-large" : ""}${shape === "square" ? " avatar-square" : ""} ${className}`}
+      style={size ? { width: size, height: size } : undefined}
+    >
+      {(!src || loaded !== src) && (
+        <span
+          role={!src && alt ? "img" : undefined}
+          aria-label={!src && alt ? alt : undefined}
+          aria-hidden={src || !alt ? true : undefined}
+        >
+          {text}
+        </span>
+      )}
+      {src && (
+        <img
+          key={src}
+          src={src}
+          alt={alt}
+          loading={loading}
+          className={loaded === src ? undefined : "avatar-image-pending"}
+          onLoad={() => {
+            setLoaded(src);
+            onImageStatus?.("ready");
+          }}
+          onError={() => {
+            setIndex(index + 1);
+            if (index + 1 === sources.length) onImageStatus?.("error");
+          }}
+        />
+      )}
+    </span>
   );
 }
 export function Button({
@@ -131,6 +194,8 @@ export function Button({
   variant = "primary",
   to,
   className = "",
+  loading = false,
+  disabled = false,
   ...props
 }) {
   const cls = `button button-${variant} ${className}`;
@@ -140,10 +205,24 @@ export function Button({
       {children}
     </Link>
   ) : (
-    <button type="button" className={cls} {...props}>
-      {icon && <Icon name={icon} size={16} />}
+    <button
+      type="button"
+      className={cls}
+      {...props}
+      aria-busy={loading || undefined}
+      disabled={disabled || loading}
+    >
+      {loading ? <ButtonLoader /> : icon && <Icon name={icon} size={16} />}
       {children}
     </button>
+  );
+}
+export function ActionFields({ children, disabled = false }) {
+  const loading = useRecordLoading();
+  return (
+    <fieldset className="action-fields" disabled={loading || disabled}>
+      {children}
+    </fieldset>
   );
 }
 export function Badge({ children, tone }) {
@@ -184,6 +263,8 @@ export function Card({ title, children, action, className = "" }) {
   );
 }
 export function Stats({ items }) {
+  const loading = useRecordLoading();
+  if (loading) return <DashboardSkeleton items={items} />;
   return (
     <div
       className="stats-grid"
@@ -215,7 +296,9 @@ export function Stats({ items }) {
               <Icon name={item.icon || "chart"} size={23} />
             </span>
             <div>
-              <strong className={item.danger ? "text-red-500" : ""}>
+              <strong
+                className={`${item.danger ? "text-red-500" : ""} ${String(item.value).length > 8 ? "stat-long-value" : ""}`}
+              >
                 {item.value}
               </strong>
               <small>{item.sub}</small>
@@ -310,7 +393,10 @@ export function DataTable({
   pageSize = 0,
   label = "Records",
   cardOnMobile = false,
+  loading = false,
+  emptyMessage = "No records to display.",
 }) {
+  const pending = useRecordLoading() || loading;
   const [page, setPage] = useState(1);
   const pages = pageSize ? Math.max(1, Math.ceil(rows.length / pageSize)) : 1;
   const current = Math.min(page, pages);
@@ -320,7 +406,7 @@ export function DataTable({
   return (
     <>
       <div className={`table-wrap ${cardOnMobile ? "mobile-records" : ""}`}>
-        <table aria-label={label}>
+        <table aria-label={label} aria-busy={pending || undefined}>
           <thead>
             <tr>
               {headers.map((h) => (
@@ -329,24 +415,26 @@ export function DataTable({
             </tr>
           </thead>
           <tbody>
-            {visible.map((row, i) => (
-              <tr key={row.id || i}>
-                {(row.cells || row).map((cell, j) => (
-                  <td key={j} data-label={headers[j]}>
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {pending ? (
+              <TableSkeleton headers={headers} />
+            ) : (
+              visible.map((row, i) => (
+                <tr key={row.id || i}>
+                  {(row.cells || row).map((cell, j) => (
+                    <td key={j} data-label={headers[j]}>
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
-        {!rows.length && (
-          <p className="empty-table">
-            No matching records. Try another search or filter.
-          </p>
+        {!pending && !rows.length && (
+          <p className="empty-table">{emptyMessage}</p>
         )}
       </div>
-      {pageSize > 0 && (
+      {!pending && pageSize > 0 && rows.length > 0 && (
         <div className="pagination">
           <span>
             Showing {rows.length ? (current - 1) * pageSize + 1 : 0}–
@@ -417,8 +505,15 @@ export function EmptyState({
     </Card>
   );
 }
-export function Modal({ title, children, onClose, wide = false }) {
+export function Modal({
+  title,
+  children,
+  onClose,
+  wide = false,
+  busy = false,
+}) {
   const ref = useRef(null);
+  const titleId = useId();
   useEffect(() => {
     const el = ref.current;
     const previous = document.activeElement;
@@ -432,19 +527,21 @@ export function Modal({ title, children, onClose, wide = false }) {
     <dialog
       ref={ref}
       className={`modal ${wide ? "modal-wide" : ""}`}
+      aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!busy) onClose();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!busy && e.target === e.currentTarget) onClose();
       }}
     >
       <div className="modal-heading">
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button
           className="icon-button"
           aria-label="Close dialog"
+          disabled={busy}
           onClick={onClose}
         >
           <Icon name="close" />

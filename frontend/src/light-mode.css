@@ -1,0 +1,386 @@
+/* Screen-only Light Mode tokens and shared component treatments. */
+@media screen {
+  :root:not(.dark) {
+    --page-bg: #e1ebe4;
+    --surface: #eaf1ec;
+    --sidebar-bg: #f6faf7;
+    --header-bg: #ffffff;
+    --text: #18271f;
+    --muted: #495e52;
+    --muted-text: var(--muted);
+    --border: #b3c6b9;
+    --strong-border: #687f70;
+    --muted-surface: #edf3ee;
+    --hover: #e3efe7;
+    --active-surface: #cee5d5;
+    --accent-soft: #deeee3;
+    --accent-ink: #164c31;
+    --green: #1b673e;
+    --solid-accent: #1b673e;
+    --gradient: linear-gradient(135deg, #216e45, #144b32);
+    --accent-on-solid: #ffffff;
+    --muted-on-solid: #e9f6ec;
+    --tint-on-solid: rgb(6 43 25 / 24%);
+    --control-bg: var(--card);
+    --control-hover: #dbece1;
+    --control-disabled: #e5ede7;
+    --focus-ring: #0d6540;
+    --focus-gap: #ffffff;
+    --success-text: #195b36;
+    --success-bg: #e0f1e5;
+    --warning-text: #724b0b;
+    --warning-bg: #fff1d7;
+    --danger-text: #9b2c32;
+    --danger-bg: #fbe9ea;
+    --blue-text: #34478c;
+    --blue-bg: #e7edfc;
+    --purple-text: #624287;
+    --purple-bg: #f0e9fa;
+    --chart-0: #237872;
+    --chart-1: #477331;
+    --chart-2: #17462d;
+    --chart-line: #1b673e;
+    --chart-area: #cde6d3;
+    --table-heading: #e5eee7;
+    --table-stripe: #eff5f0;
+    --surface-shadow:
+      inset 0 0 0 1px var(--border), 0 2px 8px rgb(18 52 33 / 8%);
+    --panel-shadow: var(--surface-shadow);
+    --overlay-shadow:
+      inset 0 0 0 1px var(--border), 0 8px 24px rgb(18 52 33 / 14%);
+
+    & .workspace-shell {
+      --dashboard-backdrop: var(--surface);
+      --panel-shadow: var(--surface-shadow);
+    }
+    & :is(.workspace-shell .desktop-sidebar, .mobile-drawer) {
+      background-color: var(--sidebar-bg);
+      border-color: var(--border);
+    }
+    & .desktop-sidebar {
+      box-shadow: var(--panel-shadow);
+    }
+    & .workspace-shell .app-header {
+      background-color: var(--header-bg);
+      box-shadow:
+        0 2px 6px rgb(18 52 33 / 6%),
+        inset 0 -1px var(--border);
+    }
+    &
+      :is(
+        .portal-frame,
+        .portal-card,
+        .portal-features,
+        .auth-frame,
+        .auth-form-panel,
+        .dashboard-metric,
+        .workspace-shell .page-content .card,
+        .workspace-shell .stat
+      ) {
+      box-shadow: var(--panel-shadow);
+    }
+    & :is(.search-results, .modal, .mobile-drawer) {
+      box-shadow: var(--overlay-shadow);
+    }
+    & :is(.document-frame, .selected-record) {
+      box-shadow: inset 0 0 0 1px var(--border);
+    }
+    &
+      :is(
+        .card-heading h2,
+        .dashboard-title h1,
+        .page-heading h1,
+        .portal-card h1
+      ) {
+      font-weight: 700;
+    }
+    & .menu-label {
+      color: var(--muted);
+      font-weight: 650;
+    }
+    & :is(.dashboard-metric-featured, .portal-card.featured) {
+      background: var(--gradient);
+      color: var(--accent-on-solid);
+      box-shadow: 0 3px 10px rgb(18 52 33 / 17%);
+    }
+    &
+      :is(
+        .dashboard-metric-featured small,
+        .portal-card.featured p,
+        .auth-panel > small
+      ) {
+      color: var(--muted-on-solid);
+    }
+    &
+      :is(
+        .dashboard-metric-featured .dashboard-metric-icon,
+        .featured .portal-icon,
+        .featured .status
+      ) {
+      color: var(--accent-on-solid);
+      background-color: var(--tint-on-solid);
+    }
+
+    &
+      :is(
+        .field input,
+        .field select,
+        .field textarea,
+        .marks-input,
+        .attendance-mobile-row select
+      ) {
+      background-color: var(--control-bg);
+      border: 1px solid var(--strong-border);
+    }
+    &
+      :is(
+        .password-input,
+        .search-box,
+        .icon-button,
+        .attendance-options button
+      ) {
+      box-shadow: inset 0 0 0 1px var(--strong-border);
+    }
+    & :is(.icon-button, .pagination button) {
+      color: var(--accent-ink);
+      background-color: var(--control-bg);
+    }
+    & .pagination button {
+      border-color: var(--strong-border);
+    }
+    & .app-header .mobile-menu {
+      color: var(--accent-ink);
+      min-inline-size: 34px;
+      min-block-size: 34px;
+    }
+    & :is(input, textarea)::placeholder {
+      color: var(--muted);
+      opacity: 1;
+    }
+    & :is(input[type="checkbox"], input[type="radio"]) {
+      accent-color: var(--solid-accent);
+    }
+    & input[type="file"]::file-selector-button {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      border: 1px solid var(--strong-border);
+      border-radius: 6px;
+      padding: 3px 7px;
+      margin-inline-end: 8px;
+    }
+    &
+      :is(
+        .field input,
+        .field select,
+        .field textarea,
+        .password-input input
+      )[aria-invalid="true"],
+    & .marks-input:invalid {
+      background-color: var(--danger-bg);
+      border-color: var(--danger-text);
+    }
+    & .password-input:has(input[aria-invalid="true"]) {
+      box-shadow: inset 0 0 0 1px var(--danger-text);
+    }
+    &
+      :is(
+        .field input,
+        .field select,
+        .field textarea,
+        .marks-input,
+        .attendance-mobile-row select
+      ):disabled {
+      color: var(--muted);
+      background-color: var(--control-disabled);
+      cursor: not-allowed;
+    }
+    &
+      :is(
+        .button,
+        .icon-button,
+        .pagination button,
+        .tabs button,
+        .attendance-options button,
+        nav .logout
+      ):disabled {
+      opacity: 1;
+      color: var(--muted);
+      background: var(--control-disabled);
+      border-color: var(--strong-border);
+      filter: none;
+    }
+    & .button[aria-busy="true"] {
+      cursor: progress;
+    }
+    & .button {
+      font-weight: 600;
+    }
+    & .button-primary {
+      background: var(--gradient);
+      color: var(--accent-on-solid);
+    }
+    & .button-danger {
+      border-color: var(--danger-text);
+    }
+    &
+      :is(
+        .password-label a,
+        .auth-back,
+        .mobile-forgot,
+        .auth-mobile-footer a
+      ) {
+      color: var(--accent-ink);
+      text-decoration: underline;
+      text-underline-offset: 0.16em;
+    }
+
+    &
+      :is(
+        nav a.active,
+        .tabs button.selected,
+        .tabs button[aria-selected="true"]
+      ) {
+      color: var(--accent-ink);
+      background-color: var(--accent-soft);
+      font-weight: 650;
+    }
+    & .tabs button[aria-selected="true"] {
+      border-bottom-color: var(--solid-accent);
+    }
+    & .pagination button[aria-current] {
+      color: var(--accent-on-solid);
+      background: var(--solid-accent);
+    }
+    & .attendance-options button.chosen {
+      color: var(--accent-on-solid);
+      background: var(--solid-accent);
+    }
+    & .attendance-options button.chosen.absent {
+      background: var(--danger-text);
+    }
+    & .attendance-options button.chosen.late {
+      color: var(--warning-text);
+      background: var(--warning-bg);
+    }
+    & :is(.status, .badge, .subject-chip) {
+      font-weight: 600;
+    }
+    & .notice {
+      border-color: var(--strong-border);
+    }
+    & .notice-error {
+      border-color: var(--danger-text);
+    }
+    & .notice-warning {
+      border-color: var(--warning-text);
+    }
+
+    & .notification-list > div::before,
+    & .progress-track > div {
+      background: var(--solid-accent);
+    }
+    & .notification-list > div:nth-child(n + 3)::before,
+    & .dashboard-dot-warning {
+      background: var(--warning-text);
+    }
+    & :is(.dashboard-series-0, .chart-color-0) {
+      background: repeating-linear-gradient(
+        135deg,
+        var(--chart-0) 0 4px,
+        var(--chart-line) 4px 6px
+      );
+    }
+    & :is(.dashboard-result-bars, .dashboard-trend li > span) {
+      box-shadow: 0 1px var(--border);
+    }
+
+    & :focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 2px var(--focus-gap);
+    }
+    & :is(.password-input, .search-box):focus-within {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+      box-shadow:
+        inset 0 0 0 1px var(--focus-ring),
+        0 0 0 2px var(--focus-gap);
+    }
+    & :is(.password-input, .search-box) input:focus-visible {
+      outline: 0;
+      box-shadow: none;
+    }
+    & :is(.tabs button, nav a, nav .logout):focus-visible {
+      outline-offset: -2px;
+      box-shadow: none;
+    }
+    & .sidebar-resize-handle:focus-visible {
+      outline-offset: -2px;
+    }
+    &
+      :is(.button, .icon-button, .pagination button, .tabs button):active:not(
+        :disabled
+      ) {
+      background-color: var(--active-surface);
+      filter: brightness(0.94);
+    }
+    & .button-primary:active:not(:disabled) {
+      background: var(--gradient);
+    }
+
+    @media (hover: hover) {
+      &
+        :is(
+          .button-outline,
+          .button-ghost,
+          .icon-button,
+          .tabs button:not(.selected),
+          .pagination button:not([aria-current]),
+          .attendance-options button:not(.chosen)
+        ):hover:not(:disabled) {
+        color: var(--accent-ink);
+        background-color: var(--control-hover);
+        filter: none;
+      }
+      & .button-primary:hover:not(:disabled) {
+        filter: brightness(0.93);
+      }
+      & :is(nav a:not(.active), .search-results a):hover {
+        color: var(--accent-ink);
+        background-color: var(--control-hover);
+      }
+      & nav .logout:hover:enabled {
+        background: var(--danger-bg);
+      }
+      & :is(a.dashboard-metric, a.portal-card):hover:not(:focus-visible) {
+        box-shadow:
+          inset 0 0 0 2px var(--strong-border),
+          0 4px 12px rgb(18 52 33 / 13%);
+      }
+      & .table-wrap tbody tr:not(.table-skeleton-row):hover > td {
+        background-color: var(--hover);
+      }
+    }
+
+    @media (min-width: 601px) {
+      & .table-wrap thead tr > th {
+        background-color: var(--table-heading);
+        color: var(--text);
+        font-weight: 650;
+        border-bottom: 1px solid var(--border);
+      }
+      &
+        .table-wrap
+        tbody
+        tr:nth-child(even):not(.table-skeleton-row):not(:hover)
+        > td {
+        background-color: var(--table-stripe);
+      }
+    }
+    @media (max-width: 600px) {
+      & .mobile-records tbody tr:not(.table-skeleton-row) {
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+    }
+  }
+}

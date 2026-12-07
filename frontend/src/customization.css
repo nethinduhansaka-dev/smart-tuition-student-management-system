@@ -31,7 +31,6 @@
   outline-offset: -3px;
 }
 .desktop-sidebar .sidebar-label,
-.desktop-sidebar .sidebar-logo .logo > div,
 .desktop-sidebar .sidebar-person-details {
   min-width: 0;
   max-width: 280px;
@@ -48,11 +47,8 @@
 /* Compact mode keeps every route in a usable rail, with no hidden/inert links. */
 .app-shell.sidebar-collapsed .sidebar-inner { padding-top: 20px; }
 .sidebar-collapsed .desktop-sidebar .sidebar-label,
-.sidebar-collapsed .desktop-sidebar .sidebar-logo .logo > div,
 .sidebar-collapsed .desktop-sidebar .sidebar-person-details { max-width: 0; opacity: 0; }
 .sidebar-collapsed .desktop-sidebar .sidebar-logo { padding: 0; display: flex; justify-content: center; }
-.sidebar-collapsed .desktop-sidebar .logo { gap: 0; }
-.sidebar-collapsed .desktop-sidebar .logo-mark { width: 36px; height: 36px; font-size: 20px; border-radius: 10px; }
 .sidebar-collapsed .desktop-sidebar .sidebar-person { justify-content: center; gap: 0; padding: 18px 0 12px; }
 .sidebar-collapsed .desktop-sidebar .sidebar-person .avatar { width: 36px; height: 36px; font-size: 12px; }
 .sidebar-collapsed .desktop-sidebar .menu-label {
@@ -110,6 +106,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .app-shell .desktop-sidebar, .desktop-sidebar .sidebar-label,
-  .desktop-sidebar .sidebar-logo .logo > div,
   .desktop-sidebar .sidebar-person-details { transition: none; }
 }
