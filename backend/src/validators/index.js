@@ -34,16 +34,28 @@ export const profile = z.strictObject({
   experience: z.number().int().min(0).max(100).optional(),
   specialisation: optional,
 });
-export const createUser = z.strictObject({
+const accountCredentials = z.strictObject({
   username: z
     .string()
     .trim()
     .toLowerCase()
     .regex(/^[a-z0-9._-]{3,80}$/),
   password,
-  role: z.enum(["admin", "teacher", "student"]),
-  profile,
 });
+const staffProfile = profile.extend({
+  gender: z.string().trim().min(1, "Select a gender.").max(500),
+});
+export const createUser = z.discriminatedUnion("role", [
+  accountCredentials.extend({
+    role: z.literal("admin"),
+    profile: staffProfile,
+  }),
+  accountCredentials.extend({
+    role: z.literal("teacher"),
+    profile: staffProfile,
+  }),
+  accountCredentials.extend({ role: z.literal("student"), profile }),
+]);
 export const updateUser = z
   .strictObject({
     profile: profile.optional(),
