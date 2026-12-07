@@ -1,4 +1,5 @@
 import ThemeToggle from '../components/ThemeToggle'
+import InstituteLogo from '../components/InstituteLogo'
 import './About.css'
 
 function About() {
@@ -17,9 +18,7 @@ function About() {
       {/* ================= NAVIGATION ================= */}
       <header className="navbar">
         <div className="brand">
-          <div className="brand-logo">
-            S
-          </div>
+          <InstituteLogo compact />
 
           <div className="brand-info">
             <strong>STSMS</strong>
