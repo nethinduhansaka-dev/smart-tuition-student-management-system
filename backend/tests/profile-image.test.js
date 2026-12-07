@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { test, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, rm, mkdir } from "node:fs/promises";
@@ -10,11 +11,12 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { createApp } from "../src/app.js";
 import { connectDatabase } from "../src/config/database.js";
 import { createAccount } from "../src/modules/people/service.js";
-import { User } from "../src/models/index.js";
+import { Class, Subject, User } from "../src/models/index.js";
 import {
   createImageStorage,
   MAX_IMAGE_BYTES,
 } from "../src/modules/profile-image/storage.js";
+const jwtSecret = randomBytes(32).toString("hex");
 const origin = "http://localhost:5173";
 const password = "Isolated-photo-test-password-123!";
 const parent = fileURLToPath(new URL("../.local-data/", import.meta.url));
@@ -40,6 +42,7 @@ before(
     app = createApp({
       origin,
       production: false,
+      jwtSecret,
       sessionHours: 8,
       imageStorage: storage,
     });
@@ -52,6 +55,7 @@ before(
           name: `Photo ${role}`,
           email: `${role}@example.test`,
           phone: "+94710000000",
+          gender: role === "teacher" ? "Female" : "Male",
         },
       });
       agents[role] = request.agent(app);
@@ -131,6 +135,7 @@ for (const [role, type] of [
       createApp({
         origin,
         production: false,
+        jwtSecret,
         sessionHours: 8,
         profileImageDirectory: directory,
       }),
@@ -192,7 +197,7 @@ test("an administrator can update a student card photo without changing their ow
   assert.equal(adminCard.photoUrl, saved.body.data.photoUrl);
   assert.equal(studentCard.scanUrl, `${origin}/scan/${studentId}`);
   assert.equal(studentCard.student, "Photo student");
-  assert.equal(studentCard.institute.name, "Ziyora Institute");
+  assert.equal(studentCard.institute.name, "Ziyora Educational Institute");
   assert.notEqual(studentCard.photoUrl, oldPhoto);
   assert.equal((await agents.student.get(studentCard.photoUrl)).status, 200);
   assert.equal((await agents.student.get(oldPhoto)).status, 404);
@@ -399,4 +404,88 @@ test("concurrent replacements leave exactly one accessible referenced file", asy
     .map((u) => u.profileImage)
     .sort();
   assert.deepEqual((await readdir(directory)).sort(), referenced);
+});
+
+test("directory photos use the existing administrator and assigned-student read scopes", async () => {
+  const teacherId = accounts.teacher.id;
+  const studentId = accounts.student.id;
+  assert.equal((await upload(agents.teacher)).status, 200);
+  const teacher = (await agents.admin.get(`/api/v1/teachers/${teacherId}`)).body
+    .data;
+  assert.ok(teacher.profileImageUrl.startsWith(`/api/v1/users/${teacherId}/`));
+  assert.equal((await agents.admin.get(teacher.profileImageUrl)).status, 200);
+  assert.equal((await agents.student.get(teacher.profileImageUrl)).status, 403);
+
+  assert.equal((await upload(agents.student)).status, 200);
+  const subject = await Subject.create({
+    code: "PHOTO",
+    name: "Photo subject",
+  });
+  await Class.create({
+    code: "PHOTO-1",
+    name: "Photo class",
+    subject: subject._id,
+    teacher: teacherId,
+    students: [studentId],
+    capacity: 10,
+  });
+  const roster = (await agents.teacher.get("/api/v1/students")).body.data;
+  const student = roster.find(({ id }) => id === studentId);
+  assert.equal(student.defaultAvatar, "student-male.webp");
+  assert.equal(student.profile.gender, undefined);
+  assert.equal((await agents.teacher.get(student.profileImageUrl)).status, 200);
+  const teachers = (await agents.student.get("/api/v1/teachers")).body.data;
+  assert.equal(teachers[0].defaultAvatar, "teacher-female.webp");
+  assert.equal(teachers[0].profileImageUrl, undefined);
+});
+
+test("a photo above the former 2 MiB limit persists across app instances using the same storage", async () => {
+  const input = await sharp({
+    create: { width: 1024, height: 1024, channels: 3, background: "#268c5b" },
+  })
+    .png({ compressionLevel: 0, adaptiveFiltering: false })
+    .toBuffer();
+  assert.ok(input.length > 2 * 1024 * 1024 && input.length < MAX_IMAGE_BYTES);
+  const saved = await upload(agents.student, input);
+  assert.equal(saved.status, 200);
+  const restarted = request.agent(
+    createApp({
+      origin,
+      production: false,
+      jwtSecret,
+      sessionHours: 8,
+      profileImageDirectory: directory,
+    }),
+  );
+  assert.equal(
+    (
+      await mutation(restarted, "post", "/api/v1/auth/login").send({
+        username: "photo-student",
+        password,
+      })
+    ).status,
+    200,
+  );
+  const photo = await restarted.get(saved.body.data.profileImageUrl);
+  assert.equal(photo.status, 200);
+  assert.equal((await sharp(photo.body).metadata()).width, 512);
+});
+
+test("reset leaves bundled avatars outside upload storage and restores the ID-card portrait", async () => {
+  await assert.rejects(storage.remove("student-male.webp"), {
+    code: "IMAGE_NOT_FOUND",
+  });
+  const reset = await remove(agents.student);
+  assert.equal(reset.status, 200);
+  assert.equal(reset.body.data.profileImageUrl, null);
+  const card = await agents.student.get(
+    `/api/v1/students/${accounts.student.id}/id-card`,
+  );
+  assert.equal(card.body.data.defaultAvatar, "student-male.webp");
+  assert.equal(card.body.data.photoUrl, null);
+  const pdf = await agents.student.get(
+    `/api/v1/documents/student-id-card?student=${accounts.student.id}`,
+  );
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.body.toString("latin1"), /\/Subtype\s*\/Image\b/);
 });
