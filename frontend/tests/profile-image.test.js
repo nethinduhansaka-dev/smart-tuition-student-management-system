@@ -4,7 +4,11 @@ import { JSDOM } from "jsdom";
 import { createServer } from "vite";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { validateProfileImage } from "../src/lib/profileImage.js";
+import {
+  MAX_PROFILE_IMAGE_BYTES,
+  validateProfileImage,
+} from "../src/lib/profileImage.js";
+import { readFile } from "node:fs/promises";
 let server,
   dom,
   root,
@@ -44,6 +48,12 @@ before(async () => {
     disconnect() {}
   };
   HTMLElement.prototype.scrollTo = () => {};
+  dom.window.HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute("open", "");
+  };
+  dom.window.HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute("open");
+  };
   globalThis.Image = class {
     naturalWidth = 800;
     naturalHeight = 400;
@@ -74,15 +84,15 @@ after(async () => {
   URL.createObjectURL = originalCreate;
   URL.revokeObjectURL = originalRevoke;
 });
-function installApi(role) {
+function installApi(role, existingPhoto = null) {
   account = {
     id: role,
     username: `photo-${role}`,
     role,
-    profile: { name: "Photo Person" },
-    profileImageUrl: null,
+    profile: { name: "Photo Person", gender: "Male" },
+    profileImageUrl: existingPhoto,
   };
-  savedPhoto = null;
+  savedPhoto = existingPhoto;
   calls = [];
   created = 0;
   revoked = [];
@@ -105,8 +115,8 @@ function installApi(role) {
     };
   };
 }
-async function renderProfile(role) {
-  installApi(role);
+async function renderProfile(role, existingPhoto) {
+  installApi(role, existingPhoto);
   await act(async () => {
     await session.login({ username: account.username, password: "test-only" });
     root.render(
@@ -154,16 +164,52 @@ test("client file validation rejects unsupported, empty and oversized files", ()
   );
   assert.match(validateProfileImage({ type: "image/png", size: 0 }), /empty/);
   assert.match(
-    validateProfileImage({ type: "image/jpeg", size: 2097153 }),
-    /2 MB/,
+    validateProfileImage({ type: "image/jpeg", size: MAX_PROFILE_IMAGE_BYTES + 1 }),
+    /5 MB/,
   );
   for (const type of ["image/jpeg", "image/png", "image/webp"])
-    assert.equal(validateProfileImage({ type, size: 2097152 }), "");
+    assert.equal(validateProfileImage({ type, size: MAX_PROFILE_IMAGE_BYTES }), "");
 });
+
+const defaults = "/images/avatars/";
+const neutral = defaults + "default-avatar.webp";
+const ownedImage = (suffix) =>
+  `/api/v1/users/me/profile-image/00000000-0000-4000-8000-00000000000${suffix}.webp`;
+const avatar = () => document.querySelector(".avatar img");
+const imageSources = () =>
+  [...document.querySelectorAll(".avatar img")].map((image) =>
+    image.getAttribute("src"),
+  );
+
+for (const role of ["admin", "teacher", "student"])
+  for (const gender of ["male", "female"])
+    test(`${role} with gender ${gender} uses the supplied packaged avatar`, async () => {
+      const name = `${role}-${gender}.webp`;
+      const asset = await readFile(new URL(`../public/images/avatars/${name}`, import.meta.url));
+      assert.equal(asset.subarray(8, 12).toString(), "WEBP");
+      await act(async () =>
+        root.render(
+          React.createElement(Avatar, {
+            user: { role, profile: { name: "Photo Person", gender: ` ${gender.toUpperCase()} ` } },
+            size: 40,
+            shape: "square",
+            loading: "lazy",
+          }),
+        ),
+      );
+      assert.equal(avatar().getAttribute("src"), defaults + name);
+      assert.equal(avatar().getAttribute("alt"), "Photo Person profile avatar");
+      assert.equal(avatar().getAttribute("loading"), "lazy");
+      assert.equal(avatar().parentElement.style.width, "40px");
+      assert.ok(avatar().parentElement.classList.contains("avatar-square"));
+    });
+
 for (const role of ["admin", "teacher", "student"])
   test(`${role}: preview/cancel, save, replace and removal synchronize profile/header/sidebar`, async () => {
     await renderProfile(role);
-    assert.equal(document.querySelectorAll(".avatar img").length, 0);
+    const defaultPath = defaults + role + "-male.webp";
+    assert.ok(imageSources().length >= 3);
+    assert.ok(imageSources().every((source) => source === defaultPath));
     await select(good());
     assert.equal(
       document.querySelectorAll('.avatar img[src^="blob:"]').length,
@@ -174,7 +220,7 @@ for (const role of ["admin", "teacher", "student"])
       0,
     );
     await click("Cancel");
-    assert.equal(document.querySelectorAll(".avatar img").length, 0);
+    assert.ok(imageSources().every((source) => source === defaultPath));
     assert.ok(revoked.includes("blob:preview-1"));
     await select(good());
     await click("Save Photo");
@@ -197,8 +243,13 @@ for (const role of ["admin", "teacher", "student"])
         (image) => image.getAttribute("src") === savedPhoto,
       ),
     );
-    await click("Remove Photo");
-    assert.equal(document.querySelectorAll(".avatar img").length, 0);
+    await click("Reset to Default");
+    await click("Keep Photo");
+    assert.equal(calls.filter((c) => c.method === "DELETE").length, 0);
+    assert.ok(imageSources().every((source) => source === savedPhoto));
+    await click("Reset to Default");
+    await click("Reset Photo");
+    assert.ok(imageSources().every((source) => source === defaultPath));
     assert.match(document.body.textContent, /default avatar has been restored/);
   });
 test("upload errors retain the saved avatar and preview without a false success", async () => {
@@ -223,31 +274,45 @@ test("upload errors retain the saved avatar and preview without a false success"
   );
   globalThis.fetch = fetchBefore;
 });
-test("broken image falls back to initials and a new URL can load normally", async () => {
-  await act(async () =>
-    root.render(
-      React.createElement(Avatar, {
-        text: "PP",
-        name: "Photo Person",
-        src: "/missing.webp",
-      }),
-    ),
-  );
-  await act(async () =>
-    document.querySelector("img").dispatchEvent(new Event("error")),
-  );
-  assert.equal(document.querySelector("img"), null);
+test("a broken photo falls back once per source and a new saved URL can load", async () => {
+  const user = { role: "teacher", profile: { name: "Photo Person", gender: "Female" } };
+  async function renderPhoto(profileImageUrl) {
+    await act(async () =>
+      root.render(React.createElement(Avatar, { user: { ...user, profileImageUrl } })),
+    );
+  }
+  await renderPhoto(ownedImage(7));
+  const failures = [ownedImage(7), defaults + "teacher-female.webp", neutral];
+  for (const source of failures) {
+    assert.equal(avatar().getAttribute("src"), source);
+    await act(async () => avatar().dispatchEvent(new Event("error")));
+  }
+  assert.equal(avatar(), null);
   assert.match(document.body.textContent, /PP/);
-  await act(async () =>
-    root.render(
-      React.createElement(Avatar, {
-        text: "PP",
-        name: "Photo Person",
-        src: "/new.webp",
-      }),
-    ),
-  );
-  assert.equal(document.querySelector("img").getAttribute("src"), "/new.webp");
+  await renderPhoto(ownedImage(8));
+  assert.equal(avatar().getAttribute("src"), ownedImage(8));
+});
+test("missing gender, an invalid photo and server-projected defaults resolve locally", async () => {
+  const user = { role: "student", profile: { name: "Photo Person" } };
+  async function show(values) {
+    await act(async () =>
+      root.render(React.createElement(Avatar, { user: { ...user, ...values } })),
+    );
+  }
+  await show({ profileImageUrl: "https://example.test/photo.webp" });
+  assert.equal(avatar().getAttribute("src"), neutral);
+  await show({ profileImageUrl: {}, defaultAvatar: "../admin-female.webp" });
+  assert.equal(avatar().getAttribute("src"), neutral);
+  await show({ defaultAvatar: "student-female.webp" });
+  assert.equal(avatar().getAttribute("src"), defaults + "student-female.webp");
+});
+test("a previously saved custom image is preserved on first render and cancel", async () => {
+  await renderProfile("student", ownedImage(9));
+  assert.ok(imageSources().every((source) => source === ownedImage(9)));
+  await select(good());
+  await click("Cancel");
+  assert.ok(imageSources().every((source) => source === ownedImage(9)));
+  assert.equal(calls.filter((c) => c.url.endsWith("/profile-image")).length, 0);
 });
 test("completed upload cannot restore a logged-out session", async () => {
   await renderProfile("admin");

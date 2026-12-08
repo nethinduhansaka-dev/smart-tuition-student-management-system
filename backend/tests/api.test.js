@@ -1,6 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync } from "node:crypto";
+import { decodeJwt, SignJWT } from "jose";
 import mongoose from "mongoose";
 import request from "supertest";
 import sharp from "sharp";
@@ -10,6 +11,7 @@ import { connectDatabase } from "../src/config/database.js";
 import { createAccount } from "../src/modules/people/service.js";
 import { rankExamResults } from "../src/modules/academic/ranking.js";
 import { User, Fee, Payment, Session } from "../src/models/index.js";
+const jwtSecret = randomBytes(32).toString("hex");
 const origin = "http://localhost:5173";
 const password = "Only-for-isolated-tests-123!";
 let mongo,
@@ -38,7 +40,7 @@ before(
       replSet: { count: 1, storageEngine: "wiredTiger" },
     });
     await connectDatabase(mongo.getUri("stsms_test"));
-    app = createApp({ origin, production: false, sessionHours: 8 });
+    app = createApp({ origin, production: false, jwtSecret, sessionHours: 8 });
     for (const [name, role] of [
       ["admin", "admin"],
       ["teacher", "teacher"],
@@ -113,11 +115,212 @@ test("authentication: invalid/missing credentials, CSRF, cookies, logout and exp
   assert.equal((await get(agent, "/auth/me")).status, 401);
   const raw = await User.findById(ids.admin).select("+passwordHash");
   assert.notEqual(raw.passwordHash, password);
-  assert.match(raw.passwordHash, /^scrypt\$/);
+  assert.match(raw.passwordHash, /^\$argon2id\$/);
   await write(agent, "post", "/auth/login", { username: "admin", password });
   await Session.updateMany({ user: ids.admin }, { expiresAt: new Date(0) });
   assert.equal((await get(agent, "/auth/me")).status, 401);
   await write(admin, "post", "/auth/login", { username: "admin", password });
+});
+const authCookie = (response, name) =>
+  response.headers["set-cookie"]
+    ?.find((header) => header.startsWith(name + "="))
+    ?.split(";")[0];
+
+test("JWT cookies, refresh rotation and immediate revocation cover all three roles", async () => {
+  const api = request(
+    createApp({ origin, production: false, sessionHours: 8, jwtSecret }),
+  );
+  for (const role of ["admin", "teacher", "student"]) {
+    const signedIn = await write(api, "post", "/auth/login", {
+      username: role,
+      password,
+    });
+    assert.equal(signedIn.status, 200);
+    const access = authCookie(signedIn, "stsms_access");
+    const refresh = authCookie(signedIn, "stsms_refresh");
+    assert.ok(access && refresh);
+    const claims = decodeJwt(access.slice("stsms_access=".length));
+    assert.equal(claims.sub, ids[role]);
+    assert.equal(claims.exp - claims.iat, 600);
+    assert.equal(claims.aud, origin);
+    assert.equal(claims.role, undefined);
+    assert.equal(
+      (await get(api, "/auth/me").set("Cookie", access)).body.data.role,
+      role,
+    );
+    assert.equal(
+      (await get(api, "/auth/me").set("Cookie", refresh)).status,
+      401,
+    );
+    const rotated = await write(api, "post", "/auth/refresh").set(
+      "Cookie",
+      refresh,
+    );
+    assert.equal(rotated.status, 200);
+    const replacement = authCookie(rotated, "stsms_refresh");
+    assert.notEqual(replacement, refresh);
+    const replay = await write(api, "post", "/auth/refresh").set(
+      "Cookie",
+      refresh,
+    );
+    assert.equal(replay.status, 401);
+    assert.equal(
+      (
+        await get(api, "/auth/me").set(
+          "Cookie",
+          authCookie(rotated, "stsms_access"),
+        )
+      ).status,
+      401,
+    );
+    assert.equal(
+      (await write(api, "post", "/auth/refresh").set("Cookie", replacement))
+        .status,
+      401,
+    );
+  }
+});
+
+test("expired access, concurrent refresh, HTTPS cookie flags and logout fail closed", async () => {
+  const api = request(
+    createApp({ origin, production: false, sessionHours: 8, jwtSecret }),
+  );
+  const login = () =>
+    write(api, "post", "/auth/login", { username: "student", password });
+  const signedIn = await login();
+  const access = authCookie(signedIn, "stsms_access");
+  const refresh = authCookie(signedIn, "stsms_refresh");
+  const claims = decodeJwt(access.slice("stsms_access=".length));
+  const expired = await new SignJWT({ sid: claims.sid })
+    .setProtectedHeader({ alg: "HS256", typ: "stsms-access+jwt" })
+    .setIssuer("stsms-api")
+    .setAudience(origin)
+    .setSubject(claims.sub)
+    .setIssuedAt(claims.iat - 602)
+    .setExpirationTime(claims.iat - 2)
+    .sign(Buffer.from(jwtSecret, "hex"));
+  const expiredResponse = await get(api, "/auth/me").set(
+    "Cookie",
+    "stsms_access=" + expired,
+  );
+  assert.equal(expiredResponse.status, 401);
+  assert.equal(expiredResponse.body.error.code, "ACCESS_REFRESH_REQUIRED");
+  const [header, payload, signature] = access
+    .slice("stsms_access=".length)
+    .split(".");
+  const invalidSignature =
+    (signature[0] === "A" ? "B" : "A") + signature.slice(1);
+  assert.equal(
+    (
+      await get(api, "/auth/me").set(
+        "Cookie",
+        `stsms_access=${header}.${payload}.${invalidSignature}`,
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (await get(api, "/auth/me").set("Cookie", "stsms_access=invalid")).body
+      .error.code,
+    "UNAUTHENTICATED",
+  );
+  assert.equal(
+    (await api.post("/api/v1/auth/refresh").set("Cookie", refresh)).status,
+    403,
+  );
+
+  const simultaneous = await Promise.all([
+    write(api, "post", "/auth/refresh").set("Cookie", refresh),
+    write(api, "post", "/auth/refresh").set("Cookie", refresh),
+  ]);
+  assert.deepEqual(
+    simultaneous.map((response) => response.status).sort(),
+    [200, 401],
+  );
+  const winner = simultaneous.find((response) => response.status === 200);
+  assert.equal(
+    (
+      await get(api, "/auth/me").set(
+        "Cookie",
+        authCookie(winner, "stsms_access"),
+      )
+    ).status,
+    401,
+  );
+
+  const secureOrigin = "https://school.example.test";
+  const prod = request(
+    createApp({
+      origin: secureOrigin,
+      production: true,
+      sessionHours: 8,
+      jwtSecret,
+    }),
+  );
+  const prodLogin = await write(prod, "post", "/auth/login", {
+    username: "student",
+    password,
+  }).set("Origin", secureOrigin);
+  assert.equal(prodLogin.status, 200);
+  for (const name of ["stsms_access", "stsms_refresh"]) {
+    const header = prodLogin.headers["set-cookie"].find((cookie) =>
+      cookie.startsWith(name + "="),
+    );
+    assert.match(header, /; HttpOnly; Secure; SameSite=Strict/);
+    assert.match(
+      header,
+      name === "stsms_access" ? /Path=\/api\/v1;/ : /Path=\/api\/v1\/auth;/,
+    );
+  }
+  const gone = await write(prod, "post", "/auth/logout")
+    .set("Origin", secureOrigin)
+    .set("Cookie", authCookie(prodLogin, "stsms_refresh"));
+  assert.equal(gone.status, 200);
+  assert.equal(
+    (
+      await get(prod, "/auth/me").set(
+        "Cookie",
+        authCookie(prodLogin, "stsms_access"),
+      )
+    ).status,
+    401,
+  );
+});
+
+test("a valid legacy account is migrated to Argon2id at sign-in", async () => {
+  const old = await createAccount({
+    username: "legacy-jwt-test",
+    role: "student",
+    password,
+    profile: { name: "Legacy fixture" },
+  });
+  const salt = randomBytes(16).toString("hex");
+  const legacy = scryptSync(password, salt, 64, {
+    N: 131072,
+    r: 8,
+    p: 1,
+    maxmem: 192 * 1024 * 1024,
+  }).toString("hex");
+  await User.updateOne(
+    { _id: old.id },
+    { $set: { passwordHash: `scrypt$${salt}$${legacy}` } },
+  );
+  const api = request(
+    createApp({ origin, production: false, sessionHours: 8, jwtSecret }),
+  );
+  assert.equal(
+    (
+      await write(api, "post", "/auth/login", {
+        username: old.username,
+        password,
+      })
+    ).status,
+    200,
+  );
+  assert.match(
+    (await User.findById(old.id).select("+passwordHash")).passwordHash,
+    /^\$argon2id\$/,
+  );
 });
 test("accounts: administrator creation, strict validation, duplicate username and privacy", async () => {
   const body = {
@@ -375,9 +578,9 @@ test("documents validate filters and enforce the same role and record scopes as 
     });
   assert.equal(pdf.status, 200);
   assert.match(pdf.headers["content-type"], /^application\/pdf/);
-  assert.match(
+  assert.equal(
     pdf.headers["content-disposition"],
-    /^inline; filename="payment-receipt-/,
+    `inline; filename="Ziyora_Payment_Receipt_${ids.payment}.pdf"`,
   );
   assert.equal(pdf.headers["cache-control"], "no-store");
   assert.match(pdf.body.subarray(0, 8).toString(), /^%PDF-/);
@@ -528,6 +731,27 @@ test("student card records require staff access and keep finance administrator-o
   );
   assert.equal(card.status, 200);
   assert.match(card.headers["content-type"], /^application\/pdf/);
+  assert.match(
+    card.headers["content-disposition"],
+    /Ziyora-Student-ID-student\.pdf/,
+  );
+  const idCardPath = `/students/${ids.student}/id-card`;
+  const ownerCard = await get(student, idCardPath);
+  assert.equal(ownerCard.status, 200);
+  assert.equal(ownerCard.body.data.academicYear, null);
+  assert.equal(ownerCard.body.data.scanUrl, `${origin}/scan/${ids.student}`);
+  assert.equal((await get(admin, idCardPath)).status, 200);
+  assert.equal((await get(otherStudent, idCardPath)).status, 404);
+  assert.equal((await get(teacher, idCardPath)).status, 403);
+  assert.equal(
+    (
+      await get(
+        otherStudent,
+        `/documents/student-id-card?student=${ids.student}`,
+      )
+    ).status,
+    404,
+  );
   assert.equal(
     (await get(teacher, `/documents/student-id-card?student=${ids.student}`))
       .status,
@@ -878,7 +1102,7 @@ test("deactivation revokes sessions; self-deactivation and role escalation are r
   );
   assert.equal((await get(otherStudent, "/auth/me")).status, 401);
   const fresh = request.agent(
-    createApp({ origin, production: false, sessionHours: 8 }),
+    createApp({ origin, production: false, jwtSecret, sessionHours: 8 }),
   );
   assert.equal(
     (
@@ -891,7 +1115,12 @@ test("deactivation revokes sessions; self-deactivation and role escalation are r
   );
 });
 test("password changes revoke all sessions and require the existing password", async () => {
-  const freshApp = createApp({ origin, production: false, sessionHours: 8 });
+  const freshApp = createApp({
+    origin,
+    production: false,
+    jwtSecret,
+    sessionHours: 8,
+  });
   const one = request.agent(freshApp);
   const two = request.agent(freshApp);
   await write(one, "post", "/auth/login", { username: "student", password });
@@ -958,7 +1187,7 @@ test("security headers, payload limits, strict queries and login throttling", as
     415,
   );
   const limited = request(
-    createApp({ origin, production: false, sessionHours: 8 }),
+    createApp({ origin, production: false, jwtSecret, sessionHours: 8 }),
   );
   for (let i = 0; i < 10; i++)
     assert.equal((await write(limited, "post", "/auth/login", {})).status, 422);
