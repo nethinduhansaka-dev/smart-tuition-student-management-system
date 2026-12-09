@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import {
+  ActionFields,
   Badge,
   Button,
   Card,
   DataTable,
   Field,
-  Notice,
   PageTitle,
   SearchBox,
   Stats,
@@ -17,29 +17,18 @@ import { minorUnits } from "../lib/api";
 import useAction from "../hooks/useAction";
 import { match } from "../lib/utils";
 
-export function PaymentReview({ mode = "manage" }) {
+export function PaymentReview() {
   const d = useData();
   const [q, setQ] = useState("");
   return (
     <>
-      <PageTitle
-        title={
-          mode === "verify"
-            ? "Verify Payment Slips"
-            : mode === "approval"
-              ? "Approve / Reject Payments"
-              : "Manage Payments"
-        }
-      />
-      {mode !== "manage" && (
-        <Notice kind="warning">
-          Slip verification and payment approval workflows are not enabled. The
-          ledger below contains payments recorded by an administrator.
-        </Notice>
-      )}
+      <PageTitle title="Manage Payments" />
       <div className="toolbar">
         <SearchBox value={q} onChange={setQ} placeholder="Search payments..." />
         <Button to="/admin/record-payment">Record Payment</Button>
+        <Button variant="outline" to="/admin/verify-payment-slips">
+          Review Payment Slips
+        </Button>
         <Button variant="outline" to="/admin/overdue-fees">
           Fee Obligations
         </Button>
@@ -122,64 +111,66 @@ export function RecordPayment() {
       ) : (
         <Card title="Payment Details">
           <form onSubmit={submit}>
-            <div className="form-grid">
-              <Field
-                label="Student"
-                options={options(d.students)}
-                value={student}
-                onChange={(e) => setStudent(e.target.value)}
-                required
-              />
-              <Field
-                label="Fee obligation"
-                name="fee"
-                options={fees.map((f) => ({
-                  value: f.id,
-                  label: `${f.description} — ${moneyMinor(f.amountMinor - f.paidMinor)} remaining`,
-                }))}
-                required
-              />
-              <Field
-                label="Amount (LKR)"
-                name="amount"
-                type="number"
-                min="0.01"
-                step="0.01"
-                required
-              />
-              <Field
-                label="Payment date"
-                name="date"
-                type="date"
-                max={today()}
-                defaultValue={today()}
-                required
-              />
-              <Field
-                label="Method"
-                name="method"
-                options={["Cash", "Bank Transfer"]}
-                required
-              />
-              <Field
-                label="Bank reference (required for transfer)"
-                name="reference"
-              />
-            </div>
-            {student && !fees.length && (
-              <p className="receipt-note">
-                No outstanding fee obligations. Create one under Fee Obligations
-                if applicable.
-              </p>
-            )}
-            <div className="form-actions">
-              <Button type="submit" disabled={a.busy}>
-                {a.busy ? "Saving…" : "Record Payment"}
-              </Button>
-              <Button to="/admin/overdue-fees" variant="outline">
-                Fee Obligations
-              </Button>
-            </div>
+            <ActionFields disabled={a.busy}>
+              <div className="form-grid">
+                <Field
+                  label="Student"
+                  options={options(d.students)}
+                  value={student}
+                  onChange={(e) => setStudent(e.target.value)}
+                  required
+                />
+                <Field
+                  label="Fee obligation"
+                  name="fee"
+                  options={fees.map((f) => ({
+                    value: f.id,
+                    label: `${f.description} — ${moneyMinor(f.amountMinor - f.paidMinor)} remaining`,
+                  }))}
+                  required
+                />
+                <Field
+                  label="Amount (LKR)"
+                  name="amount"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                />
+                <Field
+                  label="Payment date"
+                  name="date"
+                  type="date"
+                  max={today()}
+                  defaultValue={today()}
+                  required
+                />
+                <Field
+                  label="Method"
+                  name="method"
+                  options={["Cash", "Bank Transfer"]}
+                  required
+                />
+                <Field
+                  label="Bank reference (required for transfer)"
+                  name="reference"
+                />
+              </div>
+              {student && !fees.length && (
+                <p className="receipt-note">
+                  No outstanding fee obligations. Create one under Fee
+                  Obligations if applicable.
+                </p>
+              )}
+              <div className="form-actions">
+                <Button type="submit" loading={a.busy}>
+                  {a.busy ? "Saving…" : "Record Payment"}
+                </Button>
+                <Button to="/admin/overdue-fees" variant="outline">
+                  Fee Obligations
+                </Button>
+              </div>
+            </ActionFields>
           </form>
           <p className="receipt-note">
             If a request fails, retry this submission to reuse its payment key.
@@ -234,34 +225,36 @@ export function OverdueFees() {
             }, "Fee obligation created.");
           }}
         >
-          <div className="form-grid">
-            <Field
-              label="Student"
-              options={options(d.students)}
-              value={student}
-              onChange={(e) => setStudent(e.target.value)}
-              required
-            />
-            <Field
-              label="Enrolled class"
-              name="class"
-              options={options(enrolled)}
-              required
-            />
-            <Field label="Description" name="description" required />
-            <Field
-              label="Amount (LKR)"
-              name="amount"
-              type="number"
-              min="0.01"
-              step="0.01"
-              required
-            />
-            <Field label="Due date (optional)" name="dueDate" type="date" />
-          </div>
-          <Button className="mt-4" type="submit" disabled={a.busy}>
-            Create Fee Obligation
-          </Button>
+          <ActionFields disabled={a.busy}>
+            <div className="form-grid">
+              <Field
+                label="Student"
+                options={options(d.students)}
+                value={student}
+                onChange={(e) => setStudent(e.target.value)}
+                required
+              />
+              <Field
+                label="Enrolled class"
+                name="class"
+                options={options(enrolled)}
+                required
+              />
+              <Field label="Description" name="description" required />
+              <Field
+                label="Amount (LKR)"
+                name="amount"
+                type="number"
+                min="0.01"
+                step="0.01"
+                required
+              />
+              <Field label="Due date (optional)" name="dueDate" type="date" />
+            </div>
+            <Button className="mt-4" type="submit" loading={a.busy}>
+              Create Fee Obligation
+            </Button>
+          </ActionFields>
         </form>
       </Card>
       <Card title="Fee Ledger" className="mt-5">
@@ -295,4 +288,3 @@ export function OverdueFees() {
     </>
   );
 }
-

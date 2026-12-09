@@ -1,33 +1,56 @@
 import { useEffect } from "react";
 import { loadData, useDataState } from "../data/store";
 import { useSession } from "../data/session";
-import { Button, Notice } from "./ui";
-export default function DataGate({ children }) {
+import { RecordLoading } from "../data/recordLoading";
+import { DataLoader, PageLoader } from "./Loading";
+import { Button, Card, Notice, PageTitle } from "./ui";
+
+function retry() {
+  loadData().catch(() => {});
+}
+
+export default function DataGate({ children, showPending = false, title }) {
   const { user } = useSession();
   const state = useDataState();
+  const userId = user?.id;
+  const ready = !!userId && state.userId === userId;
+  const error = state.requestUserId === userId ? state.error : "";
   useEffect(() => {
-    if (user && state.userId !== user.id) loadData().catch(() => {});
-  }, [user, state.userId]);
-  if (state.userId !== user?.id)
+    if (userId && !ready && !error) loadData().catch(() => {});
+  }, [userId, ready, error]);
+
+  if (!ready && error)
     return (
-      <div className="page-content">
-        <Notice kind={state.error ? "error" : "info"}>
-          {state.error || "Loading your records…"}
-        </Notice>
-        {state.error && (
-          <Button onClick={() => loadData().catch(() => {})}>Retry</Button>
-        )}
-      </div>
+      <>
+        {title && <PageTitle title={title} />}
+        <Card>
+          <Notice kind="error">{error}</Notice>
+          <Button onClick={retry}>Retry</Button>
+        </Card>
+      </>
+    );
+  if (!ready && !showPending)
+    return (
+      <>
+        {title && <PageTitle title={title} />}
+        <PageLoader />
+      </>
     );
   return (
-    <>
-      {state.error && (
+    <RecordLoading.Provider value={!ready}>
+      {!ready && (
+        <span className="sr-only" role="status">
+          Loading records…
+        </span>
+      )}
+      {ready && state.loading && <DataLoader label="Refreshing records…" />}
+      {ready && error && (
         <Notice kind="error">
-          Your last saved view could not be refreshed: {state.error}{" "}
-          <Button onClick={() => loadData().catch(() => {})}>Retry</Button>
+          Your saved view could not be refreshed. {error}{" "}
+          <Button onClick={retry}>Retry</Button>
         </Notice>
       )}
       {children}
-    </>
+    </RecordLoading.Provider>
   );
 }

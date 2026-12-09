@@ -22,3 +22,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+
+/tmp/
+node_modules/
+# Environment files can contain database credentials and signing keys.
+.env
+.env.*
+*.env
+!.env.example
+coverage/
+.local-data/
+*.log

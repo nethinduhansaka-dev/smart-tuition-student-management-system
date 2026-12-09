@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
+  ActionFields,
   Badge,
   Button,
   Card,
@@ -11,14 +12,17 @@ import {
   Stats,
 } from "../components/ui";
 import { Feedback } from "../components/Records";
+import { PageLoader } from "../components/Loading";
 import { options, nameOf } from "../lib/records";
 import { mutate, useData } from "../data/store";
+import { useRecordLoading } from "../data/recordLoading";
 import useAction from "../hooks/useAction";
 import { classPayload } from "../lib/records";
 import { AttendanceManagement } from "./Teacher";
 
 export function ManageClasses() {
   const d = useData();
+  const loading = useRecordLoading();
   return (
     <>
       <PageTitle
@@ -40,7 +44,8 @@ export function ManageClasses() {
         </Button>
       </div>
       <div className="stack">
-        {!d.classes.length && (
+        {loading && <PageLoader label="Loading classes…" />}
+        {!loading && !d.classes.length && (
           <Card>
             No classes found. Create a subject and teacher account before adding
             a class.
@@ -71,6 +76,12 @@ export function ManageClasses() {
                   to={`/admin/student-enrollment?class=${c.id}`}
                 >
                   Enroll
+                </Button>
+                <Button
+                  variant="outline"
+                  to={`/admin/documents?type=class-information&class=${c.id}`}
+                >
+                  Class PDF
                 </Button>
               </div>
             </div>
@@ -107,28 +118,30 @@ export function Subjects() {
               });
             }}
           >
-            <div className="form-grid">
-              <Field
-                name="code"
-                label="Subject code"
-                defaultValue={edit?.code}
-                required
-              />
-              <Field
-                name="name"
-                label="Subject name"
-                defaultValue={edit?.name}
-                required
-              />
-            </div>
-            <div className="form-actions">
-              <Button type="submit" disabled={a.busy}>
-                Save Subject
-              </Button>
-              <Button variant="outline" onClick={() => setEdit(null)}>
-                Cancel
-              </Button>
-            </div>
+            <ActionFields disabled={a.busy}>
+              <div className="form-grid">
+                <Field
+                  name="code"
+                  label="Subject code"
+                  defaultValue={edit?.code}
+                  required
+                />
+                <Field
+                  name="name"
+                  label="Subject name"
+                  defaultValue={edit?.name}
+                  required
+                />
+              </div>
+              <div className="form-actions">
+                <Button type="submit" loading={a.busy}>
+                  Save Subject
+                </Button>
+                <Button variant="outline" onClick={() => setEdit(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </ActionFields>
           </form>
         </Card>
         <Card title="Existing subjects">
@@ -148,6 +161,7 @@ export function Subjects() {
 export function ClassWizard({ schedule = false, exam = false, edit = false }) {
   const { id } = useParams();
   const d = useData();
+  const loading = useRecordLoading();
   const [selected, setSelected] = useState(id || "");
   return (
     <>
@@ -165,7 +179,7 @@ export function ClassWizard({ schedule = false, exam = false, edit = false }) {
                 : "Create Class"
         }
       />
-      {schedule && (
+      {schedule && !loading && (
         <Card className="mb-4">
           <Field
             label="Class"
@@ -175,7 +189,15 @@ export function ClassWizard({ schedule = false, exam = false, edit = false }) {
           />
         </Card>
       )}
-      {exam ? (
+      {loading ? (
+        <PageLoader
+          label={
+            exam
+              ? "Loading classes for examinations…"
+              : "Loading class schedules…"
+          }
+        />
+      ) : exam ? (
         <ExamForm />
       ) : schedule && !selected ? (
         <Card>Select a class to edit its schedule.</Card>
@@ -307,50 +329,52 @@ function ClassForm({ original, edit }) {
         </Card>
       ) : (
         <Card title="Select students to enroll">
-          <div className="stack">
-            {d.students
-              .filter((s) => s.status === "Active" || selected.includes(s.id))
-              .map((s) => (
-                <label className="flex gap-3 items-center text-sm" key={s.id}>
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(s.id)}
-                    disabled={original?.students.includes(s.id)}
-                    onChange={(e) =>
-                      setSelected(
-                        e.target.checked
-                          ? [...selected, s.id]
-                          : selected.filter((id) => id !== s.id),
-                      )
-                    }
-                  />
-                  {s.profile.name}
-                </label>
-              ))}
-          </div>
-          <p className="receipt-note">
-            {selected.length} selected. Existing enrollments are retained.
-          </p>
-          <div className="form-actions">
-            <Button
-              disabled={a.busy}
-              onClick={() =>
-                a.run(async () => {
-                  const saved = await mutate(
-                    original ? `/classes/${original.id}` : "/classes",
-                    original ? "PUT" : "POST",
-                    classPayload({ ...draft, teacher, students: selected }),
-                  );
-                  if (saved) setStep(0);
-                }, "Class saved.")
-              }
-            >
-              Save Class
-            </Button>
-            <Button variant="outline" onClick={() => setStep(1)}>
-              Back to teacher
-            </Button>
-          </div>
+          <ActionFields disabled={a.busy}>
+            <div className="stack">
+              {d.students
+                .filter((s) => s.status === "Active" || selected.includes(s.id))
+                .map((s) => (
+                  <label className="flex gap-3 items-center text-sm" key={s.id}>
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(s.id)}
+                      disabled={original?.students.includes(s.id)}
+                      onChange={(e) =>
+                        setSelected(
+                          e.target.checked
+                            ? [...selected, s.id]
+                            : selected.filter((id) => id !== s.id),
+                        )
+                      }
+                    />
+                    {s.profile.name}
+                  </label>
+                ))}
+            </div>
+            <p className="receipt-note">
+              {selected.length} selected. Existing enrollments are retained.
+            </p>
+            <div className="form-actions">
+              <Button
+                loading={a.busy}
+                onClick={() =>
+                  a.run(async () => {
+                    const saved = await mutate(
+                      original ? `/classes/${original.id}` : "/classes",
+                      original ? "PUT" : "POST",
+                      classPayload({ ...draft, teacher, students: selected }),
+                    );
+                    if (saved) setStep(0);
+                  }, "Class saved.")
+                }
+              >
+                Save Class
+              </Button>
+              <Button variant="outline" onClick={() => setStep(1)}>
+                Back to teacher
+              </Button>
+            </div>
+          </ActionFields>
         </Card>
       )}
     </>
@@ -376,27 +400,29 @@ function ExamForm() {
           }, "Examination configured.");
         }}
       >
-        <div className="form-grid">
-          <Field
-            label="Class"
-            name="class"
-            options={options(d.classes)}
-            required
-          />
-          <Field label="Examination name" name="name" required />
-          <Field label="Assessment date" name="date" type="date" required />
-          <Field
-            label="Maximum marks"
-            name="maxMarks"
-            type="number"
-            min="1"
-            max="10000"
-            required
-          />
-        </div>
-        <Button className="mt-4" type="submit" disabled={a.busy}>
-          Save Examination
-        </Button>
+        <ActionFields disabled={a.busy}>
+          <div className="form-grid">
+            <Field
+              label="Class"
+              name="class"
+              options={options(d.classes)}
+              required
+            />
+            <Field label="Examination name" name="name" required />
+            <Field label="Assessment date" name="date" type="date" required />
+            <Field
+              label="Maximum marks"
+              name="maxMarks"
+              type="number"
+              min="1"
+              max="10000"
+              required
+            />
+          </div>
+          <Button className="mt-4" type="submit" loading={a.busy}>
+            Save Examination
+          </Button>
+        </ActionFields>
       </form>
     </Card>
   );
@@ -431,24 +457,28 @@ export function Enrollment() {
             );
           }}
         >
-          <div className="form-grid">
-            <Field
-              label="Student"
-              name="student"
-              options={options(d.students.filter((s) => s.status === "Active"))}
-              required
-            />
-            <Field
-              label="Class"
-              name="class"
-              options={options(d.classes)}
-              defaultValue={params.get("class") || ""}
-              required
-            />
-          </div>
-          <Button className="mt-4" type="submit" disabled={a.busy}>
-            Enroll
-          </Button>
+          <ActionFields disabled={a.busy}>
+            <div className="form-grid">
+              <Field
+                label="Student"
+                name="student"
+                options={options(
+                  d.students.filter((s) => s.status === "Active"),
+                )}
+                required
+              />
+              <Field
+                label="Class"
+                name="class"
+                options={options(d.classes)}
+                defaultValue={params.get("class") || ""}
+                required
+              />
+            </div>
+            <Button className="mt-4" type="submit" loading={a.busy}>
+              Enroll
+            </Button>
+          </ActionFields>
         </form>
       </Card>
       <Card title="Enrollments" className="mt-5">
@@ -470,4 +500,3 @@ export function Enrollment() {
 export function AdminAttendance() {
   return <AttendanceManagement admin />;
 }
-
