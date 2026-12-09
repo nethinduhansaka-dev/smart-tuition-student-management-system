@@ -13,7 +13,43 @@ export const moneyMinor = (n) =>
   new Intl.NumberFormat("en-LK", { style: "currency", currency: "LKR" }).format(
     (n || 0) / 100,
   );
-export const today = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const instituteDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Colombo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+export const today = (now = new Date()) => instituteDate.format(now);
+
+const weekdays = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+export function upcomingClasses(classes, now = new Date()) {
+  const date = today(now);
+  const weekday = new Date(date).getUTCDay();
+  return classes
+    .flatMap((group) => {
+      const meetingDay = weekdays.indexOf(group.day);
+      if (group.status !== "Active" || meetingDay < 0 || !group.startTime)
+        return [];
+      const start = new Date(`${date}T${group.startTime}:00+05:30`);
+      if (!Number.isFinite(+start)) return [];
+      const delay = (meetingDay - weekday + 7) % 7;
+      start.setUTCDate(start.getUTCDate() + delay);
+      if (start < now) start.setUTCDate(start.getUTCDate() + 7);
+      return [{ group, start }];
+    })
+    .sort(
+      (a, b) => a.start - b.start || a.group.code.localeCompare(b.group.code),
+    );
+}
 export function classPayload(c, changes = {}) {
   return {
     ...Object.fromEntries(
