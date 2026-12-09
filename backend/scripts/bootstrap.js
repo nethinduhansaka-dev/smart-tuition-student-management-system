@@ -5,7 +5,7 @@ import { User } from "../src/models/index.js";
 import { createUser } from "../src/validators/index.js";
 import { createAccount } from "../src/modules/people/service.js";
 try {
-  await connectDatabase(readConfig().mongoUri);
+  await connectDatabase(readConfig().database);
   if (await User.exists({ role: "admin" }))
     throw new Error("Administrator already exists; bootstrap is disabled.");
   const e = process.env;
@@ -17,6 +17,7 @@ try {
       name: e.BOOTSTRAP_NAME,
       email: e.BOOTSTRAP_EMAIL,
       phone: e.BOOTSTRAP_PHONE,
+      gender: e.BOOTSTRAP_GENDER,
     },
   });
   await createAccount(value);

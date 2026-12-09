@@ -2,22 +2,51 @@
 
 Working Express/Mongoose REST API for the user-confirmed SRS v0.1 prototype baseline. The React app uses this API for authentication and records. It does not fall back to browser fixtures when the server fails.
 
-## Run with your Atlas cluster
+## Run with Local MongoDB or Atlas
 
-Requires Node.js 22.13+ (verified with Node 24.20), npm, and a transaction-capable MongoDB replica set. Atlas provides replica-set support. Use a database user restricted to this application's database and allow your development machine's network address in Atlas.
+Requires Node.js 24.7+, npm, and a transaction-capable MongoDB replica set or sharded cluster. STSMS uses transactions for enrollment, payments and other writes that update multiple records.
 
 ```powershell
 cd backend
 npm ci
 Copy-Item .env.example .env # only if .env does not already exist
-# Edit .env locally. Never paste credentials into code or chat.
+# Set JWT_SECRET and the MongoDB URI for the target you want to use.
 npm run check:database
-npm start
+npm run dev
 ```
 
-The user-provided Atlas configuration was successfully checked on 2026-11-20 using a read-only ping and topology check. No test data was inserted into Atlas. Tests always create their own local database and never read `MONGODB_URI`.
+### Switch the database
 
-In a second terminal:
+Keep the two connection strings in the ignored `backend/.env` file. For Local mode, run a replica set on a loopback address. The example uses port `27017` and replica set `stsms-dev`. If you use `npm run dev:database` instead, leave it running in another terminal and set `MONGODB_LOCAL_URI` to `mongodb://127.0.0.1:27018/stsms?replicaSet=stsms-dev`.
+
+For Atlas mode, copy the connection string from the selected Atlas cluster, URL-encode special characters in credentials, and add the intended database name after the host. Store it as `MONGODB_ATLAS_URI`. Use a database user scoped to that database, and allow the backend host's network address in Atlas.
+
+Stop the backend before switching. Set `MONGODB_TARGET` in `.env` or override it for the current PowerShell session:
+
+```powershell
+cd backend
+$env:MONGODB_TARGET = 'local' # use 'atlas' for Atlas
+npm run check:database
+npm run dev
+```
+
+The check opens a read-only verification path that pings MongoDB and checks the topology. It skips application collection and index creation. Switching selects a database for the next process and leaves records in each database where they are. Each database has its own accounts and sessions. Sign in with an account that exists on the selected target.
+
+Existing single-URI configurations can still use `MONGODB_URI` by itself. The selector requires the matching URI when it is set, and target-specific keys require a selector. Specify the database name explicitly in every URI. The local seed and the Atlas development seed are separate commands from startup.
+
+To populate a dedicated Atlas development database with test data, select Atlas and run `npm run seed:atlas` from `backend`. The command inserts the synthetic dataset in a transaction, with 200 students and examples for every collection. It generates separate demo administrator, teacher, and student logins in the ignored `.local-data/atlas-demo-login.json` file. The session records come from the normal sign-in flow and have the usual expiration. Re-running the seed reuses the dataset and its credentials.
+
+### Production
+
+Provision production values through the hosting secret manager or a separate ignored `backend/.env.production`. Set `NODE_ENV=production`, the HTTPS `FRONTEND_ORIGIN`, a production `JWT_SECRET`, `MONGODB_TARGET`, and its matching URI. Use a separate database for production and development. Run these commands in a fresh terminal because shell environment variables take precedence over file values:
+
+```powershell
+cd backend
+node --env-file=.env.production scripts/check-database.js
+node --env-file=.env.production src/server.js
+```
+
+Start the React frontend for development in another terminal:
 
 ```powershell
 cd frontend
@@ -29,7 +58,7 @@ Open `http://localhost:5173`. Vite proxies `/api` to port 4000. The browser's or
 
 ### First administrator
 
-No default production account or shared password is shipped. If this database has no administrator, fill all five `BOOTSTRAP_*` fields in `.env` with your chosen account details and run `npm run bootstrap`. The script refuses to run when an administrator already exists. Remove `BOOTSTRAP_PASSWORD` after success. Thereafter, use Register Student, Register Teacher and Register Administrator in the authenticated admin portal. Passwords require 12–128 characters. There is no public registration endpoint.
+No default production account or shared password is shipped. If this database has no administrator, fill the `BOOTSTRAP_*` fields in `.env`, including `BOOTSTRAP_GENDER`, and run `npm run bootstrap`. The script refuses to run when an administrator already exists. Remove `BOOTSTRAP_PASSWORD` after success. Thereafter, use Register Student, Register Teacher and Register Administrator in the authenticated admin portal. Teacher and administrator registrations require gender. Passwords require 12–128 characters. There is no public registration endpoint.
 
 The first Atlas administrator was created on 2026-11-20 using the owner's locally configured test account details. Its stored password hash, HTTP login, authenticated admin access and repeat-bootstrap refusal were verified without displaying credentials. Remove `BOOTSTRAP_PASSWORD` from `.env` after setup; login uses the stored account hash and does not require that environment field. Earlier isolated browser-test credentials do not apply to Atlas.
 
@@ -37,11 +66,19 @@ The first Atlas administrator was created on 2026-11-20 using the owner's locall
 
 | Variable | Meaning |
 |---|---|
-| `MONGODB_URI` | Required MongoDB URI including the application database; secrets stay in ignored `.env` |
+| `MONGODB_TARGET` | `local` selects `MONGODB_LOCAL_URI`. `atlas` selects `MONGODB_ATLAS_URI`. |
+| `MONGODB_LOCAL_URI`, `MONGODB_ATLAS_URI` | Connection strings for the selected target, including an explicit database name. Keep values in the backend environment only. |
+| `MONGODB_URI` | Compatibility option for a single connection string. Used when the selector and target-specific strings are absent. |
+| `MONGODB_CONNECT_TIMEOUT_MS` | Connection, server selection and pool wait deadline. Default 10,000 ms. |
+| `MONGODB_SOCKET_TIMEOUT_MS` | Socket inactivity deadline. Default 60,000 ms. |
+| `MONGODB_MIN_POOL_SIZE`, `MONGODB_MAX_POOL_SIZE` | Per-process pool bounds. Defaults 0 and 10. |
 | `FRONTEND_ORIGIN` | Exact browser origin; default `http://localhost:5173` |
 | `PORT` | API port, default 4000 |
 | `NODE_ENV` | development, test or production; production requires an HTTPS origin and sets Secure cookies |
 | `SESSION_HOURS` | Absolute session lifetime, 1–24 hours; default 8 |
+| `JWT_SECRET` | Required, 32 cryptographically random bytes as 64 hex characters. Provision through backend environment variables or a secret manager. Use the same value across instances in one environment and a different value in each environment. |
+| `JWT_ACCESS_MINUTES` | Access JWT lifetime, 5–15 minutes. Default 10. |
+| `PROFILE_IMAGE_DIR` | Private writable directory for custom WebP files. Defaults to `backend/.local-data/profile-images`. Mount persistent storage in production. |
 | `BOOTSTRAP_*` | First-admin credentials/profile used only by the bootstrap script |
 
 Production should serve the frontend and API on the same HTTPS site, normally with `/api` reverse-proxied. Cookies use SameSite=Strict and are not intended for unrelated cross-site frontend/API domains. No broad proxy trust is enabled. Configure trusted proxy hops and deployment-level rate limiting deliberately before a multi-instance deployment.
@@ -60,13 +97,19 @@ Production should serve the frontend and API on the same HTTPS site, normally wi
 
 No raw request object is passed to a MongoDB query or update. Input keys are allowlisted. Error responses never include stack traces, credentials, connection URLs or raw database messages.
 
+Startup validates the selected topology before creating missing collections and indexes. During a database outage, the API reports `503 DATABASE_UNAVAILABLE` and the existing driver pool handles reconnection. Startup and reconnection status messages omit connection strings. [Mongoose connection guidance](https://mongoosejs.com/docs/connections.html)
+
 ## Authentication and security contract
 
-Passwords use Node's asynchronous scrypt with a random 16-byte salt, N=131072, r=8, p=1 and a 64-byte key. Comparisons use constant-time equality. Invalid/inactive/missing-user login errors are identical. Login is limited to 10 attempts per IP per 15 minutes in this single-process prototype.
+Passwords use asynchronous Argon2id with a unique 16-byte salt, 19 MiB of memory, two passes, one lane and a 32-byte output. Comparisons use constant-time equality. Existing scrypt hashes are upgraded on successful sign-in. Invalid credentials and inactive accounts receive the same login error. Login is limited to 10 attempts per IP per 15 minutes in one process. [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
 
-Login creates a random 256-bit opaque session cookie. Only its SHA-256 hash is stored in MongoDB. Sessions expire absolutely; expiry is checked on every request independently of MongoDB TTL cleanup. Logout deletes the session. Deactivation revokes all account sessions. Password changes update the hash and invalidate all sessions in one transaction. Account role/status is read from MongoDB for each authenticated request.
+Login issues a signed HS256 access JWT via `stsms_access` and a separate opaque 256-bit refresh credential via `stsms_refresh`. Each private request verifies the algorithm, type, issuer, audience, expiration and session binding. It also checks the active MongoDB session and reads the current account role and status before evaluating role and record permissions. [JWT Best Current Practices](https://www.rfc-editor.org/rfc/rfc8725.html)
 
-Mutations require `Origin` equal to `FRONTEND_ORIGIN`, `X-STSMS-Request: 1`, and JSON when a body exists. These checks protect login and logout as well as authenticated writes. Cookie flags are HttpOnly, SameSite=Strict, Secure in production, and Path=/api/v1. The frontend stores no authentication token in localStorage/sessionStorage. Protected responses use Cache-Control: no-store. Helmet supplies security headers; JSON bodies are limited to 256 KB.
+`POST /api/v1/auth/refresh` atomically replaces the refresh credential. MongoDB stores SHA-256 hashes of the current and spent credentials. Reuse of a spent credential revokes the entire session. The refresh limit is 60 attempts per IP per minute and 512 rotations per session. Refresh preserves the original session expiry. Logout invalidates the current session. Deactivation and password changes revoke all account sessions. [Refresh token rotation guidance](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)
+
+Login, refresh, logout, and other mutations require an exact `Origin` and the `X-STSMS-Request: 1` header. Body-bearing mutations use JSON or their existing upload types. Both cookies use HttpOnly, SameSite=Strict and Secure in production. The access cookie is scoped to `/api/v1` and the refresh cookie to `/api/v1/auth`. The React client retries once when middleware responds that the access token requires refresh. It shares refresh work within a tab and coordinates tabs with Web Locks when available. Authentication credentials stay in cookies. Protected responses use Cache-Control: no-store. [OWASP CSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+
+When rolling out this release, configure `JWT_SECRET` in the backend secret store and deploy the frontend and backend together. Existing opaque sessions require sign-in again. When replacing the signing key, remove existing refresh sessions as a coordinated deployment step if the goal is to require fresh credentials. A signing-key change alone invalidates outstanding access JWTs, while live refresh credentials can still issue new ones. Configure shared ingress rate limiting when running multiple backend instances.
 
 ## API contract
 
@@ -74,7 +117,7 @@ Import [openapi.json](openapi.json) into Postman or an OpenAPI client. Generate 
 
 Success: `{ "data": ... }`. Lists add `{ "meta": { "page": 1, "limit": 50, "total": 120, "pages": 3 } }`. Errors: `{ "error": { "code": "VALIDATION", "message": "...", "fields": [{ "path": "profile.email", "message": "..." }] } }`.
 
-Status codes: 200 read/update/logout; 201 create (including an idempotent payment replay); 400 invalid JSON; 401 missing/expired session or bad credentials; 403 forbidden role/origin; 404 missing or inaccessible record; 409 duplicate/conflicting/stale record or overpayment; 413 payload limit; 415 content type; 422 invalid values/references; 429 login throttle; 500 sanitized internal error. Health returns 503 if disconnected.
+Status codes: 200 read/update/logout; 201 create (including an idempotent payment replay); 400 invalid JSON; 401 missing/expired session or bad credentials; 403 forbidden role/origin; 404 missing or inaccessible record; 409 duplicate/conflicting/stale record or overpayment; 413 payload limit; 415 content type; 422 invalid values/references; 429 login throttle; 500 sanitized internal error; 503 database unavailable. Health also returns 503 if disconnected.
 
 | Endpoint | Method | Access and behavior |
 |---|---|---|
@@ -148,11 +191,13 @@ Class writes, enrollment, attendance, marks, fee creation, password changes, dea
 
 With the development replica set running, run `npm run seed` from `backend`.
 The command reads `.env` and requires the project's local `stsms` database on
-`127.0.0.1:27018` with replica set `stsms-dev`. It creates the entire demo
+loopback port 27017 or 27018 with replica set `stsms-dev`. It creates the entire demo
 dataset in one transaction and prints the inserted count for each collection.
-Subsequent runs skip the dataset and preserve edits.
+Subsequent runs skip a complete dataset and preserve edits. For an existing
+160-student demo seed, a rerun adds the 40 new student accounts without
+changing existing classes or related records.
 
-The dataset includes 160 students, 34 teachers, 32 classes, 320 roster entries,
+The fresh dataset includes 200 students, 34 teachers, 32 classes, 400 roster entries,
 1,152 weekly attendance sessions, assessments, monthly fee obligations, payments,
 and announcements. The number of recent fees and payments depends on the seed date.
 Sign in with your existing administrator to see the records. The generated demo
@@ -194,7 +239,9 @@ Evidence is re-encoded as a WebP image, stored with the submission in MongoDB an
 
 Open **Documents** from any portal. The catalogue shows the reports available to that role. Choose a target and filters, then preview, download or open the PDF in your browser's print viewer. Admin Reports and payment receipt screens use the same generator. Existing CSV and JSON endpoints remain available.
 
-The server generates A4 PDFs using pdfmake and embedded Noto Sans, Noto Sans Sinhala and Noto Sans Tamil fonts. Wide financial tables use A4 landscape. Payment receipts reconstruct cumulative amounts in recording order through that receipt. Invoices and fee reports show the current obligation balance. Fee reports use the recorded obligations and descriptions. Enrollment confirmations describe current rosters. Salary reports, formal certificates and electronic signatures are outside the existing records and workflows.
+The server generates searchable PDFs using pdfmake and embedded Noto Sans, Noto Sans Sinhala and Noto Sans Tamil fonts. Standard reports use A4 portrait. Timetables, directories, examination results and wide finance reports use A4 landscape. Receipts use A5 and the student ID uses its dedicated ID-1 layout. The preview, download and print actions use the same generated PDF. Use the PDF viewer's Actual Size option.
+
+Payment receipts reconstruct cumulative amounts in recording order through that receipt. Invoices and fee reports show current obligation balances. Attendance rates count Present and Late entries against recorded entries. Enrollment confirmation reflects current rosters. See the [document catalogue, template guide and verification results](../docs/document-redesign.md).
 
 The documented institute name and location are the defaults. Configure official branding through the backend environment:
 
@@ -204,18 +251,37 @@ The documented institute name and location are the defaults. Configure official 
 | `INSTITUTE_ADDRESS` | Mailing address, defaults to Akuressa, Matara |
 | `INSTITUTE_PHONE`, `INSTITUTE_EMAIL`, `INSTITUTE_WEBSITE` | Published business contact details |
 | `INSTITUTE_ACADEMIC_YEAR` | Current academic year label |
-| `INSTITUTE_LOGO_PATH` | Server-local PNG, JPEG or WebP file, up to 2 MB and 4 megapixels |
+| `INSTITUTE_LOGO_PATH` | Optional server-local PNG, JPEG or WebP file, up to 2 MB and 4 megapixels. Reports use the bundled official Ziyora logo by default. |
 
-Unset optional labels are omitted. Restart the backend after changing environment variables. For integration, `GET /api/v1/documents` describes the role's available types and filters. `GET /api/v1/documents/:type` returns an uncached PDF. Authorization applies to the requested document and all included records. Narrow the report filters if it exceeds the 24,000-record processing limit.
+Unset optional labels are omitted. Restart the backend after changing environment variables. For integration, `GET /api/v1/documents` describes the role's available types and filters. `GET /api/v1/documents/:type` returns an uncached PDF and supplies its filename in the `Content-Disposition` header. Authorization applies to the requested document and all included records. Narrow the report filters if it exceeds the 24,000-record processing limit.
+
+### Profile photos and default avatars
+
+All three roles can use **My Profile** to preview, save, replace, or reset a photo. The reset asks for confirmation. A missing, invalid, or unreadable custom photo falls back to the illustration for the saved role and gender. Unspecified or unsupported gender uses the neutral illustration. Only the optional custom WebP key is stored in MongoDB. Existing accounts need no migration.
+
+These endpoints use the existing session cookie. Profile writes also require the application's normal Origin and `X-STSMS-Request` checks.
+
+| Method and path | Access and behavior |
+|---|---|
+| `POST /api/v1/users/me/profile-image` | Signed-in owner. Send raw JPEG, PNG or WebP bytes with the matching Content-Type. Returns the updated account, including `profileImageUrl`. |
+| `DELETE /api/v1/users/me/profile-image` | Signed-in owner. Removes the saved reference and returns the updated account with a null `profileImageUrl`. |
+| `GET /api/v1/users/me/profile-image/:key` | Signed-in owner and current key only. |
+| `GET /api/v1/users/:id/profile-image/:key` | Administrators and the account's current key only. Used by user-management views. |
+| `GET /api/v1/students/:id/record/photo` | Administrator or assigned teacher. Student directory and staff record views only. |
+| `POST /api/v1/students/:id/record/photo` | Existing administrator-only student ID card photo upload. Same rules as a self upload. |
+
+The API bounds request size to 5 MiB and decoded size to 16 megapixels. It verifies the actual still-image format, crops to 512 × 512 px, strips original metadata by re-encoding, and stores uploads under generated UUID names. Uploads are limited to 20 per signed-in account per 15 minutes per API process. Private image responses use `Cache-Control: no-store`. Failed old-file cleanup does not restore a removed reference. A successful update with `meta.cleanupPending: true` signals that the detached file needs storage reconciliation.
+
+Replace the seven square WebP files in `frontend/public/images/avatars` using the same filenames. Rebuild and deploy the frontend to refresh the PWA precache. Keep this same directory available relative to the repository root when packaging the backend so generated ID card PDFs can use it. Deploy the backend with a writable, private, durable `PROFILE_IMAGE_DIR` shared by any API replicas. Back up that directory with MongoDB and keep it outside the web root and the default avatar directory. Existing uploaded photos remain available on redeploy when the same storage is mounted.
 
 ### Student ID cards and QR lookup
 
-Students see their ID card on the **Student Dashboard** and can download it from **My Profile → Student ID Card**. Administrators can open **Manage Students → View Record → ID Card** to upload or replace the student's profile photo, then select **Print ID Card**. The saved photo also appears on the student's dashboard and downloadable card.
+Students can open the card on the **Student Dashboard** or **My Profile → View ID Card**. Administrators can open **Manage Students → View Record → ID Card** and update the student's photo there. Both views offer **Download PNG**, **Download PDF**, and **Print ID Card**. The PNG is 1712 × 1080 px and the PDF uses an 85.60 × 53.98 mm page.
 
-Use actual size (100%) in the print dialog for an 85.6 × 53.98 mm card. Administrators can also generate the PDF from **Documents → Student ID Card**.
+The card uses the student's profile name and grade, their existing username as the registration ID, and `INSTITUTE_ACADEMIC_YEAR` for the year. The year displays a dash when unset. The bundled Ziyora logo and navy frame live in `frontend/public/images/branding`. Include that directory, `frontend/src/lib/studentIdCardLayout.js`, and the avatar directory when packaging the backend. Use **Actual size (100%)** when printing a card. The **Documents → Student ID Card** PDF uses the same design.
 
 The QR destination uses `FRONTEND_ORIGIN` and a student record identifier. Use an app URL reachable from the scanning device. For a LAN development test, run Vite with `npm run dev -- --host`, set `FRONTEND_ORIGIN` to your development computer's LAN URL and restart the backend before regenerating the cards. A card generated with a localhost URL opens only on the local machine.
 
 Scanning opens staff sign-in when needed. Teachers can view the student's profile and records for their assigned classes. Administrators can also see fees, payments, slip decisions, and receipts. Opening the QR link alone never grants access to any record.
 
-Technical references: [Express security guidance](https://expressjs.com/en/advanced/best-practice-security/), [Mongoose transactions](https://mongoosejs.com/docs/transactions.html), [Node scrypt](https://nodejs.org/api/crypto.html#cryptoscryptpassword-salt-keylen-options-callback).
+Technical references: [Express security guidance](https://expressjs.com/en/advanced/best-practice-security/), [Mongoose transactions](https://mongoosejs.com/docs/transactions.html), [Node.js crypto](https://nodejs.org/docs/latest-v24.x/api/crypto.html).
