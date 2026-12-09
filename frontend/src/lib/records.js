@@ -73,4 +73,3 @@ export function classPayload(c, changes = {}) {
     ...changes,
   };
 }
-

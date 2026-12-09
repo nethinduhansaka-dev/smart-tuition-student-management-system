@@ -1,4 +1,10 @@
 :root {
+  --panel-radius: clamp(14px, 1.1vw, 20px);
+  --panel-padding: clamp(12px, 1vw, 18px);
+  --panel-gap: clamp(10px, 0.8vw, 14px);
+  --page-title-size: clamp(24px, 2vw, 36px);
+  --panel-title-size: clamp(16px, 1.15vw, 20px);
+  --metric-size: clamp(26px, 2vw, 36px);
   color-scheme: light;
   --page-bg: #ededed;
   --surface: #f4f5f2;

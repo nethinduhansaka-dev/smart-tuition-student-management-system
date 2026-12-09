@@ -2,13 +2,15 @@ import express from "express";
 import helmet from "helmet";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import mongoose from "mongoose";
+import { databaseReady, databaseUnavailable } from "./config/database.js";
 import { authRoutes } from "./modules/auth/routes.js";
+import { createAccessTokens } from "./modules/auth/tokens.js";
 import { errorHandler, fail } from "./utils/errors.js";
 import { resourceRoutes } from "./modules/routes.js";
 import { profileImageRoutes } from "./modules/profile-image/routes.js";
 export function createApp(config) {
   const app = express();
+  app.locals.accessTokens = createAccessTokens(config);
   app.disable("x-powered-by");
   app.use(helmet());
   app.use(
@@ -16,6 +18,7 @@ export function createApp(config) {
       origin: config.origin,
       credentials: true,
       allowedHeaders: ["Content-Type", "X-STSMS-Request"],
+      exposedHeaders: ["Content-Disposition"],
     }),
   );
   app.use("/api", (req, res, next) => {
@@ -48,17 +51,35 @@ export function createApp(config) {
   });
   app.use(express.json({ limit: "256kb" }));
   app.use(cookieParser());
-  app.get("/api/v1/health", (req, res) =>
-    res.status(mongoose.connection.readyState === 1 ? 200 : 503).json({
-      data: {
-        status: mongoose.connection.readyState === 1 ? "ok" : "unavailable",
-      },
-    }),
-  );
+  app.get("/api/v1/health", (_req, res) => {
+    const ready = databaseReady();
+    res.status(ready ? 200 : 503).json({
+      data: { status: ready ? "ok" : "unavailable" },
+    });
+  });
+  app.use("/api/v1", (_req, _res, next) => {
+    if (!databaseReady())
+      fail(
+        503,
+        "DATABASE_UNAVAILABLE",
+        "The database is temporarily unavailable. Try again shortly.",
+      );
+    next();
+  });
   app.use("/api/v1/auth", authRoutes(config));
   app.use("/api/v1/users/me/profile-image", profileImageRoutes(config));
   app.use("/api/v1", resourceRoutes(config));
   app.use((req, res) => fail(404, "NOT_FOUND", "Endpoint not found."));
-  app.use(errorHandler);
+  app.use((error, req, res, next) => {
+    if (!res.headersSent && databaseUnavailable(error))
+      return res.status(503).json({
+        error: {
+          code: "DATABASE_UNAVAILABLE",
+          message:
+            "The database is temporarily unavailable. Try again shortly.",
+        },
+      });
+    return errorHandler(error, req, res, next);
+  });
   return app;
 }

@@ -1,0 +1,72 @@
+export const roleInfo = {
+  student: {
+    label: "Student",
+    description:
+      "Dashboard, Schedule, Fees, Payments, Attendance, Marks, Rank, Performance",
+  },
+  teacher: {
+    label: "Teacher",
+    description:
+      "Dashboard, Classes, Students, Attendance, Marks Entry, Results, Analytics",
+  },
+  admin: {
+    label: "Administrator",
+    description:
+      "Register Users, Manage System, Payments, Results, Reports, Analytics",
+  },
+};
+export const navigation = {
+  student: [
+    ["dashboard", "Dashboard", "dashboard"],
+    ["documents", "Documents", "file"],
+    ["my-profile", "My Profile", "user"],
+    ["registered-classes", "Registered Classes", "book"],
+    ["class-schedule", "Class Schedule", "calendar"],
+    ["teacher-information", "Teacher Information", "badge"],
+    ["class-fees", "Class Fees", "money"],
+    ["online-payment", "Online Payment · Soon", "card"],
+    ["upload-payment-slip", "Upload Payment Slip", "upload"],
+    ["payment-history", "Payment History", "history"],
+    ["attendance", "Attendance", "check"],
+    ["marks-results", "Marks & Results", "file"],
+    ["rank", "Rank", "trophy"],
+    ["academic-performance", "Academic Performance", "trend"],
+    ["notifications", "Notifications", "bell"],
+  ],
+  teacher: [
+    ["dashboard", "Dashboard", "dashboard"],
+    ["documents", "Documents", "file"],
+    ["my-profile", "My Profile", "user"],
+    ["assigned-classes", "Assigned Classes", "book"],
+    ["students", "Students", "users"],
+    ["filter-students", "Filter Students", "filter"],
+    ["attendance-management", "Attendance Management", "check"],
+    ["enter-marks", "Enter Marks", "edit"],
+    ["update-results", "Update Results", "file"],
+    ["student-performance", "Student Performance", "trend"],
+    ["class-statistics", "Class Statistics", "chart"],
+    ["announcements", "Announcements", "megaphone"],
+  ],
+  admin: [
+    ["dashboard", "Dashboard", "dashboard"],
+    ["documents", "Documents", "file"],
+    ["register-student", "Register Student", "userplus"],
+    ["register-teacher", "Register Teacher", "briefcase"],
+    ["register-administrator", "Register Administrator", "shield"],
+    ["manage-users", "Manage Users", "users"],
+    ["manage-students", "Manage Students", "graduation"],
+    ["manage-teachers", "Manage Teachers", "badge"],
+    ["manage-classes", "Manage Classes", "book"],
+    ["assign-teachers", "Assign Teachers", "arrows"],
+    ["student-enrollment", "Student Enrollment", "clipboard"],
+    ["manage-attendance", "Manage Attendance", "check"],
+    ["manage-payments", "Manage Payments", "card"],
+    ["verify-payment-slips", "Verify Payment Slips", "filecheck"],
+    ["approve-reject-payments", "Approve/Reject Payments", "circlecheck"],
+    ["manage-examination-results", "Manage Examination Results", "award"],
+    ["manage-announcements", "Manage Announcements", "megaphone"],
+    ["financial-information", "Financial Information", "money"],
+    ["reports", "Reports", "chart"],
+    ["system-analytics", "System Analytics", "activity"],
+  ],
+};

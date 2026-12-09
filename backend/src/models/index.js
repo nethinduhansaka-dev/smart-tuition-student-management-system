@@ -32,6 +32,7 @@ const userSchema = new Schema(
   {
     username: { type: String, unique: true, required: true },
     passwordHash: { type: String, required: true, select: false },
+    lastLoginSession: { type: Schema.Types.ObjectId, select: false },
     profileImage: {
       type: String,
       default: null,
@@ -53,12 +54,14 @@ export const User = mongoose.model("User", userSchema);
 const sessionSchema = new Schema(
   {
     tokenHash: { type: String, unique: true, required: true },
+    usedTokenHashes: { type: [String], default: undefined, select: false },
     user: ref("User"),
     expiresAt: { type: Date, required: true },
   },
   options,
 );
 sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+sessionSchema.index({ user: 1 });
 export const Session = mongoose.model("Session", sessionSchema);
 export const Subject = mongoose.model(
   "Subject",

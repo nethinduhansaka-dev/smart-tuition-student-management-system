@@ -2,6 +2,10 @@ import { writeFile } from "node:fs/promises";
 import { z } from "zod";
 import * as v from "../src/validators/index.js";
 import { documentCatalog } from "../src/modules/documents/catalog.js";
+import {
+  IMAGE_TYPES,
+  imageKeyPattern,
+} from "../src/modules/profile-image/storage.js";
 const schemas = {};
 for (const [name, schema] of Object.entries({
   CreateUser: v.createUser,
@@ -61,13 +65,24 @@ const spec = {
     title: "STSMS REST API",
     version: "1.0.0",
     description:
-      "Prototype baseline: SRS v0.1. Record-level scope is always applied. Response field details and business constraints are documented in README.md. Money is integer LKR minor units. No upload, gateway, grading or ranking APIs exist.",
+      "Prototype baseline: SRS v0.1. Record-level scope is always applied. Response field details and business constraints are documented in README.md. Money is integer LKR minor units.",
   },
   servers: [{ url: "/api/v1" }],
-  security: [{ SessionCookie: [] }],
+  security: [{ AccessCookie: [] }],
   components: {
     securitySchemes: {
-      SessionCookie: { type: "apiKey", in: "cookie", name: "stsms_session" },
+      AccessCookie: {
+        type: "apiKey",
+        in: "cookie",
+        name: "stsms_access",
+        description: "Short-lived JWT bound to a server-side session.",
+      },
+      RefreshCookie: {
+        type: "apiKey",
+        in: "cookie",
+        name: "stsms_refresh",
+        description: "Single-use opaque refresh credential.",
+      },
     },
     schemas,
   },
@@ -83,6 +98,13 @@ function add(path, method, summary, role, input, success = 200, list = false) {
   const parameters = [];
   if (path.includes("{id}"))
     parameters.push({ name: "id", in: "path", required: true, schema: id });
+  if (path.includes("{key}"))
+    parameters.push({
+      name: "key",
+      in: "path",
+      required: true,
+      schema: { type: "string", pattern: imageKeyPattern.source },
+    });
   if (method !== "get")
     parameters.push(
       {
@@ -147,6 +169,7 @@ function add(path, method, summary, role, input, success = 200, list = false) {
       415: error,
       422: error,
       429: error,
+      503: error,
       500: error,
     },
     ...(input
@@ -165,9 +188,34 @@ function add(path, method, summary, role, input, success = 200, list = false) {
 }
 add("/health", "get", "Database readiness", "public");
 spec.paths["/health"].get.security = [];
+for (const [status, value] of [
+  [200, "ok"],
+  [503, "unavailable"],
+]) {
+  spec.paths["/health"].get.responses[status] = {
+    description:
+      status === 200
+        ? "Database connection is ready."
+        : "Database connection is unavailable.",
+    content: {
+      "application/json": {
+        schema: z.toJSONSchema(
+          z.object({ data: z.object({ status: z.literal(value) }) }),
+        ),
+      },
+    },
+  };
+}
 add("/auth/login", "post", "Sign in", "public", "Login");
 spec.paths["/auth/login"].post.security = [];
 add("/auth/me", "get", "Current account", "admin, teacher, student");
+add(
+  "/auth/refresh",
+  "post",
+  "Rotate refresh credential and issue a new access JWT",
+  "admin, teacher, student",
+);
+spec.paths["/auth/refresh"].post.security = [{ RefreshCookie: [] }];
 add(
   "/auth/logout",
   "post",
@@ -474,44 +522,66 @@ add(
 );
 spec.paths["/students/{id}/record"].get.description =
   "Assigned teachers receive personal information and records for their classes. Administrators also receive fees, payments and payment slip decisions.";
-add(
-  "/students/{id}/record/photo",
-  "get",
-  "Read a scanned student's profile photo",
-  "admin, assigned teacher",
-);
-spec.paths["/students/{id}/record/photo"].get.responses[200].content = {
-  "image/webp": { schema: { type: "string", format: "binary" } },
-};
+for (const [path, summary, role] of [
+  ["/users/me/profile-image/{key}", "Read your current custom photo", "owner"],
+  [
+    "/users/{id}/profile-image/{key}",
+    "Read an account's current directory photo",
+    "admin",
+  ],
+  [
+    "/students/{id}/record/photo",
+    "Read a scanned student's profile photo",
+    "admin, assigned teacher",
+  ],
+]) {
+  add(path, "get", summary, role);
+  spec.paths[path].get.responses[200].content = {
+    "image/webp": { schema: { type: "string", format: "binary" } },
+  };
+}
 add(
   "/students/{id}/id-card",
   "get",
   "Read a student's ID card details",
   "admin, owning student",
 );
-add(
-  "/students/{id}/record/photo",
-  "post",
-  "Upload a student's profile and ID card photo",
-  "admin",
-);
-const cardPhoto = spec.paths["/students/{id}/record/photo"].post;
-cardPhoto.requestBody = {
-  required: true,
-  content: Object.fromEntries(
-    ["image/jpeg", "image/png", "image/webp"].map((type) => [
-      type,
-      {
-        schema: {
-          type: "string",
-          format: "binary",
-          description: "Up to 2 MB.",
+for (const [path, summary, role] of [
+  [
+    "/users/me/profile-image",
+    "Upload or replace your custom photo",
+    "admin, teacher, student (self)",
+  ],
+  [
+    "/students/{id}/record/photo",
+    "Upload a student's profile and ID card photo",
+    "admin",
+  ],
+]) {
+  add(path, "post", summary, role);
+  spec.paths[path].post.requestBody = {
+    required: true,
+    content: Object.fromEntries(
+      IMAGE_TYPES.map((type) => [
+        type,
+        {
+          schema: {
+            type: "string",
+            format: "binary",
+            description:
+              "Still image up to 5 MB and 16 megapixels. Saved as a 512 × 512 WebP.",
+          },
         },
-      },
-    ]),
-  ),
-};
-Object.assign(cardPhoto.responses, { 413: error, 415: error, 429: error });
+      ]),
+    ),
+  };
+}
+add(
+  "/users/me/profile-image",
+  "delete",
+  "Reset your photo to the default avatar",
+  "admin, teacher, student (self)",
+);
 await writeFile(
   new URL("../openapi.json", import.meta.url),
   JSON.stringify(spec, null, 2) + "\n",

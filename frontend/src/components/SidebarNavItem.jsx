@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink } from "react-router-dom";
 import { Icon } from "./ui";
+import { ButtonLoader } from "./Loading";
 
 function tooltipPosition(target) {
   const bounds = target.getBoundingClientRect();
@@ -12,7 +13,7 @@ function tooltipPosition(target) {
   };
 }
 
-export default function SidebarNavItem({ label, icon, to, onClick, compact = false }) {
+export default function SidebarNavItem({ label, icon, to, onClick, compact = false, loading = false }) {
   const tooltipId = useId();
   const [position, setPosition] = useState(null);
   const dismissTimer = useRef(null);
@@ -68,11 +69,11 @@ export default function SidebarNavItem({ label, icon, to, onClick, compact = fal
     onBlur: scheduleDismiss,
     onClick: event => { dismiss(); onClick?.(event); },
   };
-  const content = <><Icon name={icon} size={20} /><span className="sidebar-label">{label}</span></>;
+  const content = <>{loading ? <ButtonLoader /> : <Icon name={icon} size={20} />}<span className="sidebar-label">{label}</span></>;
 
   return (
     <>
-      {to ? <NavLink to={to} {...props}>{content}</NavLink> : <button type="button" {...props}>{content}</button>}
+      {to ? <NavLink to={to} {...props}>{content}</NavLink> : <button type="button" {...props} aria-busy={loading || undefined} disabled={loading}>{content}</button>}
       {visible && createPortal(
         <div id={tooltipId} role="tooltip" className="sidebar-tooltip" style={position}
           onPointerEnter={cancelDismiss} onPointerLeave={scheduleDismiss}>
