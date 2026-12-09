@@ -2,6 +2,7 @@ import { classPayload } from "../lib/records";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import {
+  ActionFields,
   Badge,
   Button,
   Card,
@@ -10,6 +11,7 @@ import {
   InfoRows,
   Modal,
   PageTitle,
+  PersonName,
   SearchBox,
   Tabs,
 } from "../components/ui";
@@ -17,6 +19,7 @@ import { Feedback, Profile } from "../components/Records";
 import { options, nameOf } from "../lib/records";
 import { mutate, useData } from "../data/store";
 import useAction from "../hooks/useAction";
+import { useRecordLoading } from "../data/recordLoading";
 import { exportCSV, match } from "../lib/utils";
 
 const studentFields = [
@@ -40,6 +43,7 @@ const teacherFields = [
   ["Qualification", "qualification"],
   ["Years of Experience", "experience", "number"],
 ];
+const genderOptions = ["Female", "Male", "Other", "Prefer not to say"];
 export function RegisterPerson({
   kind = "student",
   edit = false,
@@ -71,7 +75,13 @@ function PersonForm({ kind, edit }) {
       ? studentFields
       : kind === "teacher"
         ? teacherFields
-        : []),
+        : [["Gender", "gender"]]),
+  ];
+  const staffGenderOptions = [
+    ...new Set([
+      ...genderOptions,
+      ...(record?.profile.gender ? [record.profile.gender] : []),
+    ]),
   ];
   function save(e) {
     e.preventDefault();
@@ -112,63 +122,74 @@ function PersonForm({ kind, edit }) {
       />
       <Feedback action={a} />
       <form onSubmit={save}>
-        <div className="stack">
-          <Card title="Personal and Contact Information">
-            <div className="form-grid">
-              {fields.map(([label, name, type = "text"]) => (
-                <Field
-                  key={name}
-                  label={label}
-                  name={name}
-                  type={type}
-                  defaultValue={record?.profile[name] ?? ""}
-                  required={["name", "email", "phone"].includes(name)}
-                  min={type === "number" ? 0 : undefined}
-                />
-              ))}
-            </div>
-          </Card>
-          {!edit && (
-            <Card title="Account Access">
+        <ActionFields disabled={a.busy}>
+          <div className="stack">
+            <Card title="Personal and Contact Information">
               <div className="form-grid">
-                <Field
-                  label="Username"
-                  name="username"
-                  required
-                  pattern="[a-zA-Z0-9._-]{3,80}"
-                  autoComplete="off"
-                />
-                <Field
-                  label="Initial Password"
-                  name="password"
-                  required
-                  type="password"
-                  minLength={12}
-                  maxLength={128}
-                  autoComplete="new-password"
-                />
+                {fields.map(([label, name, type = "text"]) => (
+                  <Field
+                    key={name}
+                    label={label}
+                    name={name}
+                    type={type}
+                    defaultValue={record?.profile[name] ?? ""}
+                    required={
+                      ["name", "email", "phone"].includes(name) ||
+                      (kind !== "student" && name === "gender")
+                    }
+                    options={
+                      kind !== "student" && name === "gender"
+                        ? staffGenderOptions
+                        : undefined
+                    }
+                    min={type === "number" ? 0 : undefined}
+                  />
+                ))}
               </div>
-              <p className="receipt-note">
-                Provide these credentials securely to the account holder.
-                Students are enrolled separately after registration.
-              </p>
             </Card>
-          )}
-        </div>
-        <div className="form-actions">
-          <Button type="submit" disabled={a.busy} icon="save">
-            {a.busy ? "Saving…" : edit ? "Save Changes" : `Register ${label}`}
-          </Button>
-          <Button type="reset" variant="outline">
-            Reset
-          </Button>
-        </div>
+            {!edit && (
+              <Card title="Account Access">
+                <div className="form-grid">
+                  <Field
+                    label="Username"
+                    name="username"
+                    required
+                    pattern="[a-zA-Z0-9._-]{3,80}"
+                    autoComplete="off"
+                  />
+                  <Field
+                    label="Initial Password"
+                    name="password"
+                    required
+                    type="password"
+                    minLength={12}
+                    maxLength={128}
+                    autoComplete="new-password"
+                  />
+                </div>
+                <p className="receipt-note">
+                  Provide these credentials securely to the account holder.
+                  Students are enrolled separately after registration.
+                </p>
+              </Card>
+            )}
+          </div>
+          <div className="form-actions">
+            <Button type="submit" loading={a.busy} icon="save">
+              {a.busy ? "Saving…" : edit ? "Save Changes" : `Register ${label}`}
+            </Button>
+            <Button type="reset" variant="outline">
+              Reset
+            </Button>
+          </div>
+        </ActionFields>
       </form>
     </>
   );
 }
 export function ManagePeople({ kind = "students" }) {
   const data = useData();
+  const loading = useRecordLoading();
   const a = useAction();
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("All Users");
@@ -185,7 +206,7 @@ export function ManagePeople({ kind = "students" }) {
   return (
     <>
       <PageTitle title={`Manage ${kind[0].toUpperCase() + kind.slice(1)}`} />
-      <Feedback action={a} />
+      {!selected && <Feedback action={a} />}
       {kind === "users" && (
         <Tabs
           items={["All Users", "Students", "Teachers", "Admins"]}
@@ -209,6 +230,7 @@ export function ManagePeople({ kind = "students" }) {
         />
         <Button
           variant="outline"
+          disabled={loading}
           onClick={() =>
             exportCSV(
               "Accounts",
@@ -230,11 +252,16 @@ export function ManagePeople({ kind = "students" }) {
           headers={["Username", "Name", "Role", "Email", "Status", "Actions"]}
           rows={records.map((u) => [
             u.username,
-            u.profile.name,
+            <PersonName person={u} />,
             u.role,
             u.profile.email,
             <Badge>{u.status}</Badge>,
             <div className="table-actions">
+              {u.role === "student" && (
+                <Button variant="outline" to={`/admin/student-record/${u.id}`}>
+                  View Record
+                </Button>
+              )}
               {u.role !== "admin" && (
                 <Button variant="outline" to={`/admin/edit-${u.role}/${u.id}`}>
                   Edit
@@ -251,6 +278,7 @@ export function ManagePeople({ kind = "students" }) {
       {selected && (
         <Modal
           title={`Manage ${selected.profile.name}`}
+          busy={a.busy}
           onClose={() => setSelected(null)}
         >
           <InfoRows
@@ -263,8 +291,16 @@ export function ManagePeople({ kind = "students" }) {
             Deactivation revokes access and preserves historical records.
           </p>
           <div className="form-actions">
+            {selected.role === "student" && (
+              <Button
+                variant="outline"
+                to={`/admin/student-record/${selected.id}?tab=id-card`}
+              >
+                Student ID Card
+              </Button>
+            )}
             <Button
-              disabled={a.busy}
+              loading={a.busy}
               onClick={() =>
                 a.run(async () => {
                   await mutate(`/users/${selected.id}`, "PATCH", {
@@ -277,7 +313,11 @@ export function ManagePeople({ kind = "students" }) {
             >
               {selected.status === "Active" ? "Deactivate" : "Activate"}
             </Button>
-            <Button variant="outline" onClick={() => setSelected(null)}>
+            <Button
+              variant="outline"
+              disabled={a.busy}
+              onClick={() => setSelected(null)}
+            >
               Cancel
             </Button>
           </div>
@@ -312,27 +352,29 @@ export function AssignTeachers() {
       <div className="stack">
         <Card title="Teacher Assignment">
           <form onSubmit={save}>
-            <div className="form-grid">
-              <Field
-                label="Select Teacher"
-                name="teacher"
-                options={options(
-                  data.teachers.filter((t) => t.status === "Active"),
-                )}
-                required
-              />
-              <Field
-                label="Select Class"
-                name="class"
-                options={options(data.classes)}
-                required
-              />
-            </div>
-            <div className="form-actions">
-              <Button type="submit" disabled={a.busy}>
-                Assign Teacher
-              </Button>
-            </div>
+            <ActionFields disabled={a.busy}>
+              <div className="form-grid">
+                <Field
+                  label="Select Teacher"
+                  name="teacher"
+                  options={options(
+                    data.teachers.filter((t) => t.status === "Active"),
+                  )}
+                  required
+                />
+                <Field
+                  label="Select Class"
+                  name="class"
+                  options={options(data.classes)}
+                  required
+                />
+              </div>
+              <div className="form-actions">
+                <Button type="submit" loading={a.busy}>
+                  Assign Teacher
+                </Button>
+              </div>
+            </ActionFields>
           </form>
         </Card>
         <Card title="Current Teacher Assignments">

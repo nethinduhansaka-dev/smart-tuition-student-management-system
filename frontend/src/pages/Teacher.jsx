@@ -9,6 +9,7 @@ import {
   Field,
   InfoRows,
   PageTitle,
+  PersonName,
   SearchBox,
   EmptyState,
 } from "../components/ui";
@@ -99,7 +100,7 @@ export function TeacherStudents({ filter = false }) {
             )
             .map((s) => [
               s.id,
-              s.profile.name,
+              <PersonName person={s} />,
               s.profile.grade || "—",
               d.classes
                 .filter((c) => c.students.includes(s.id))
