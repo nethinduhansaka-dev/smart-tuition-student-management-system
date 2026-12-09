@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { createHash, randomUUID } from "node:crypto";
-import { connectDatabase } from "../src/config/database.js";
+import { connectDatabase, readDatabaseConfig } from "../src/config/database.js";
 import { hashPassword } from "../src/modules/auth/passwords.js";
 import { instituteToday } from "../src/utils/dates.js";
 import {
@@ -15,7 +15,12 @@ import {
 } from "../src/models/index.js";
 
 const uri = "mongodb://127.0.0.1:27018/stsms?replicaSet=stsms-dev";
-if (process.env.NODE_ENV === "production" || process.env.MONGODB_URI !== uri)
+const database = readDatabaseConfig();
+if (
+  process.env.NODE_ENV === "production" ||
+  database.target !== "local" ||
+  database.uri !== uri
+)
   throw new Error(
     "This seed requires the project's local development replica set.",
   );
@@ -33,7 +38,7 @@ const names = [
 const today = instituteToday();
 
 try {
-  await connectDatabase(uri);
+  await connectDatabase(database);
   await mongoose.connection.transaction(async (session) => {
     if (await Class.exists({ code: "DEMO-MATH-10" }).session(session)) {
       console.log("Demo class already exists. Skipping seed.");
