@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { Avatar, Button, Notice } from "./ui";
-import { initials } from "../lib/utils";
+import { Avatar, Button, Modal, Notice } from "./ui";
 import { apiImageUrl } from "../lib/api";
 import { validateProfileImage } from "../lib/profileImage";
 import { saveProfilePhoto, removeProfilePhoto } from "../data/session";
 import useAction from "../hooks/useAction";
 
-export default function ProfilePhoto({ user }) {
+export default function ProfilePhoto({
+  user,
+  onSave = saveProfilePhoto,
+  onRemove = removeProfilePhoto,
+}) {
   const picker = useRef(null);
   const version = useRef(0);
   const [selection, setSelection] = useState(null);
   const [checking, setChecking] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const hasCustomPhoto = Boolean(apiImageUrl(user.profileImageUrl));
   const action = useAction();
   const busy = action.busy || checking;
   useEffect(
@@ -36,6 +41,7 @@ export default function ProfilePhoto({ user }) {
     setSelection(null);
     const error = validateProfileImage(file);
     if (error) {
+      setChecking(false);
       action.setError(error);
       return;
     }
@@ -72,14 +78,15 @@ export default function ProfilePhoto({ user }) {
   }
   async function save() {
     await action.run(async () => {
-      await saveProfilePhoto(selection.file);
+      await onSave(selection.file);
       setSelection(null);
     }, "Profile photo saved.");
   }
   async function remove() {
     await action.run(async () => {
-      await removeProfilePhoto();
+      await onRemove();
       setSelection(null);
+      setConfirmReset(false);
     }, "Photo removed. Your default avatar has been restored.");
   }
   return (
@@ -89,12 +96,7 @@ export default function ProfilePhoto({ user }) {
       aria-busy={busy}
     >
       <div className="profile-photo-summary">
-        <Avatar
-          large
-          text={initials(user.profile.name)}
-          name={user.profile.name}
-          src={selection?.url || apiImageUrl(user.profileImageUrl)}
-        />
+        <Avatar large user={user} preview={selection?.url} />
         <div className="profile-photo-details">
           <strong>{user.profile.name}</strong>
           <span>
@@ -107,7 +109,7 @@ export default function ProfilePhoto({ user }) {
             }
           </span>
           <p>
-            JPEG, PNG or WebP · Up to 2 MB and 16 megapixels. Photos are cropped
+            JPEG, PNG or WebP. Up to 5 MB and 16 megapixels. Photos are cropped
             to a square.
           </p>
         </div>
@@ -124,16 +126,22 @@ export default function ProfilePhoto({ user }) {
       <div className="form-actions">
         <Button
           type="button"
-          icon="upload"
+          icon="camera"
           variant="secondary"
           disabled={busy}
           onClick={() => picker.current?.click()}
         >
-          {user.profileImageUrl ? "Change Photo" : "Upload Photo"}
+          {hasCustomPhoto ? "Change Photo" : "Upload Photo"}
         </Button>
         {selection && (
           <>
-            <Button type="button" icon="save" disabled={busy} onClick={save}>
+            <Button
+              type="button"
+              icon="save"
+              loading={action.busy}
+              disabled={busy}
+              onClick={save}
+            >
               {action.busy ? "Saving…" : "Save Photo"}
             </Button>
             <Button
@@ -146,27 +154,53 @@ export default function ProfilePhoto({ user }) {
             </Button>
           </>
         )}
-        {user.profileImageUrl && !selection && (
+        {onRemove && hasCustomPhoto && !selection && (
           <Button
             type="button"
             variant="secondary"
             icon="trash"
             disabled={busy}
-            onClick={remove}
+            onClick={() => {
+              action.setError("");
+              action.setMessage("");
+              setConfirmReset(true);
+            }}
           >
-            Remove Photo
+            Reset to Default
           </Button>
         )}
       </div>
       <div aria-live="polite" className="profile-photo-feedback">
         {checking && <p>Checking image…</p>}
-        {action.busy && <p>Updating your photo…</p>}
+        {action.busy && <p>Updating photo…</p>}
         {selection && !busy && (
           <p>Preview only. Choose Save Photo to apply this image.</p>
         )}
         <Notice>{action.message}</Notice>
-        <Notice kind="error">{action.error}</Notice>
+        {!confirmReset && <Notice kind="error">{action.error}</Notice>}
       </div>
+      {confirmReset && (
+        <Modal
+          title="Reset profile photo?"
+          busy={busy}
+          onClose={() => setConfirmReset(false)}
+        >
+          <p>Your uploaded photo will be removed and your default avatar restored.</p>
+          <Notice kind="error">{action.error}</Notice>
+          <div className="form-actions">
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setConfirmReset(false)}
+            >
+              Keep Photo
+            </Button>
+            <Button icon="trash" loading={action.busy} onClick={remove}>
+              {action.busy ? "Resetting…" : "Reset Photo"}
+            </Button>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }

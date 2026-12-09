@@ -1,0 +1,109 @@
+.ziyora-logo {
+  --zl-navy: #0a0a80;
+  --zl-red: #ff3b30;
+  --zl-z: #ffffff;
+  --zl-text: #0a0a80;
+  --zl-sub: #4a4a5a;
+  font-size: 100px;
+  width: 1em;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .035em;
+  line-height: 1;
+  background: transparent;
+  font-family: "Josefin Sans", "Century Gothic", "Segoe UI", system-ui, sans-serif;
+}
+
+:is(.dark, [data-theme="dark"]) .ziyora-logo {
+  --zl-navy: #5566ff;
+  --zl-red: #ff4d42;
+  --zl-text: #ffffff;
+  --zl-sub: #b8bcc8;
+}
+
+.ziyora-logo__mark {
+  position: relative;
+  width: .58em;
+  aspect-ratio: 1;
+}
+
+.ziyora-logo__mark > i {
+  position: absolute;
+  display: block;
+}
+
+.ziyora-logo__navy {
+  left: 10.37%;
+  top: 5.56%;
+  width: 61.85%;
+  height: 71.48%;
+  background: var(--zl-navy);
+}
+
+.ziyora-logo__red {
+  left: 22.22%;
+  top: 16.67%;
+  width: 62.22%;
+  height: 72.22%;
+  background: var(--zl-red);
+  clip-path: polygon(80.36% 0, 100% 0, 100% 100%, 0 100%, 0 83.59%);
+}
+
+.ziyora-logo__z {
+  left: 22.22%;
+  top: 19.26%;
+  width: 50%;
+  height: 57.78%;
+  background: var(--zl-z);
+  clip-path: polygon(0 0, 100% 0, 100% 25.64%, 40.74% 74.36%, 100% 74.36%, 100% 100%,
+                     0 100%, 0 74.36%, 59.26% 25.64%, 0 25.64%);
+}
+
+.ziyora-logo__name {
+  font-size: .2em;
+  letter-spacing: .03em;
+  font-weight: 400;
+  color: var(--zl-text);
+  white-space: nowrap;
+}
+
+.ziyora-logo__sub {
+  font-size: .048em;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--zl-sub);
+  white-space: nowrap;
+}
+
+.ziyora-logo--mark {
+  width: .58em;
+  font-size: 60px;
+}
+
+.portal-heading .ziyora-logo {
+  font-size: 118px;
+}
+
+.auth-panel .ziyora-logo,
+.auth-mobile-brand .ziyora-logo {
+  font-size: 108px;
+}
+
+.mobile-logo .ziyora-logo {
+  font-size: 56px;
+}
+
+.legacy-about .brand .ziyora-logo {
+  font-size: 72px;
+}
+
+.session-loading-logo,
+.app-startup .ziyora-logo {
+  font-size: 110px;
+}
+
+.session-loading-logo {
+  display: flex;
+  margin: 12px auto;
+}
