@@ -1,13 +1,21 @@
 import sharp from "sharp";
-import { createImageStorage } from "../profile-image/storage.js";
+import { readFile } from "node:fs/promises";
+import {
+  createImageStorage,
+  imageKeyPattern,
+} from "../profile-image/storage.js";
+import { defaultAvatarName, neutralAvatar } from "../profile-image/defaults.js";
 import { studentCardIdentity } from "../people/student-record.js";
 import { fail } from "../../utils/errors.js";
+import { attendanceFigures, classActivity } from "./academic.js";
 import {
   classDetails,
   classTable,
   details,
   feeTable,
   inPeriod,
+  money,
+  outstanding,
   person,
   recordDate,
   studentDetails,
@@ -23,7 +31,7 @@ const studentDirectory = (students) =>
       ["Student", "*"],
       ["Grade", 38],
       ["Registered", 67],
-      ["Contact", 120],
+      ["Contact", 172],
       ["Status", 54],
     ],
     students.map((student) => [
@@ -43,7 +51,7 @@ const roster = (group, refs, registration) =>
       ["Name", "*"],
       ...(registration ? [["Registration ID", 124]] : []),
       ["Grade", 55],
-      ["Account status", 95],
+      ["Account status", 85],
     ],
     group.students
       .map((id) => refs.students.get(String(id)))
@@ -56,28 +64,77 @@ const roster = (group, refs, registration) =>
       ]),
   );
 
+const avatarDirectory = new URL(
+  "../../../../frontend/public/images/avatars/",
+  import.meta.url,
+);
+const cardPortrait = (bytes) =>
+  sharp(bytes)
+    .resize(412, 492, { fit: "cover" })
+    .composite([
+      {
+        input: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="412" height="492"><rect width="412" height="492" rx="38" fill="white"/></svg>',
+        ),
+        blend: "dest-in",
+      },
+    ])
+    .png()
+    .toBuffer();
+
+const cachedDefaults = new Map();
+const reportPortrait = (bytes) =>
+  sharp(bytes, { limitInputPixels: 16_000_000 })
+    .resize(200, 232, { fit: "cover" })
+    .png()
+    .toBuffer();
+
+async function profilePortrait(account, config, transform = reportPortrait) {
+  const photoKey = account.profileImageUrl?.split("/").at(-1);
+  let photo;
+  if (imageKeyPattern.test(photoKey || "")) {
+    const storage =
+      config.imageStorage || createImageStorage(config.profileImageDirectory);
+    photo = await storage
+      .read(photoKey)
+      .then(transform)
+      .catch(() => null);
+  }
+  if (!photo) {
+    const fallback =
+      account.defaultAvatar ||
+      defaultAvatarName(account.role, account.profile?.gender);
+    for (const candidate of new Set([fallback, neutralAvatar])) {
+      const key = `${transform.name}/${candidate}`;
+      if (!cachedDefaults.has(key))
+        cachedDefaults.set(
+          key,
+          readFile(new URL(candidate, avatarDirectory))
+            .then(transform)
+            .catch(() => {
+              cachedDefaults.delete(key);
+              return null;
+            }),
+        );
+      photo = await cachedDefaults.get(key);
+      if (photo) break;
+    }
+  }
+  return photo ? `data:image/png;base64,${photo.toString("base64")}` : null;
+}
+
 export async function accountDocument(key, ctx, config) {
   const student = ctx.student;
   if (key === "student-id-card") {
-    const photoKey = student.profileImageUrl?.split("/").at(-1);
-    const storage =
-      config.imageStorage || createImageStorage(config.profileImageDirectory);
-    const photo =
-      photoKey &&
-      (await storage
-        .read(photoKey)
-        .then((bytes) =>
-          sharp(bytes).resize(344, 424, { fit: "cover" }).png().toBuffer(),
-        )
-        .then((bytes) => `data:image/png;base64,${bytes.toString("base64")}`)
-        .catch((error) => {
-          if (error.code === "ENOENT") return undefined;
-          throw error;
-        }));
+    const identity = studentCardIdentity(student, config.origin);
     return {
       identity: {
-        ...studentCardIdentity(student, config.origin),
-        photo,
+        ...identity,
+        photo: await profilePortrait(
+          { ...student, defaultAvatar: identity.defaultAvatar },
+          config,
+          cardPortrait,
+        ),
       },
     };
   }
@@ -86,9 +143,11 @@ export async function accountDocument(key, ctx, config) {
   const role = ctx.actor.role;
   if (key === "student-directory") {
     const restrict = ctx.filters.class || ctx.filters.teacher || subject;
-    const enrolled = new Set(
-      (await ctx.groups()).flatMap((group) => group.students.map(String)),
-    );
+    const enrolled = restrict
+      ? new Set(
+          (await ctx.groups()).flatMap((group) => group.students.map(String)),
+        )
+      : null;
     const rows = [...refs.students.values()].filter(
       (student) =>
         (!ctx.student || student.id === ctx.student.id) &&
@@ -118,7 +177,7 @@ export async function accountDocument(key, ctx, config) {
             ["Registration ID", 94],
             ["Teacher / qualification", "*"],
             ["Specialisation", 100],
-            ["Contact", 125],
+            ["Contact", 172],
             ["Status", 55],
           ],
           rows.map((teacher) => [
@@ -138,10 +197,27 @@ export async function accountDocument(key, ctx, config) {
   }
   if (key.startsWith("teacher-")) {
     const teacher = await ctx.read("teachers", ctx.filters.teacher);
+    const groups = await ctx.groups();
+    const assignments = key === "teacher-assignments";
     return {
+      filenameId: teacher.username,
+      ...(assignments
+        ? {
+            metrics: [
+              ["Assigned classes", groups.length],
+              [
+                "Class enrollments",
+                groups.reduce((sum, group) => sum + group.students.length, 0),
+              ],
+            ],
+          }
+        : {}),
       sections: [
-        teacherDetails(teacher),
-        classTable(await ctx.groups(), refs, "Assigned classes"),
+        {
+          ...teacherDetails(teacher),
+          photo: assignments ? null : await profilePortrait(teacher, config),
+        },
+        classTable(groups, refs, "Assigned classes", { counts: assignments }),
       ],
     };
   }
@@ -154,12 +230,37 @@ export async function accountDocument(key, ctx, config) {
       "No current enrollment matches this student and class selection.",
     );
   const eligible = new Set(groups.map((group) => group.id));
-  const fees = (await ctx.records("fees")).filter((fee) =>
-    eligible.has(String(fee.class)),
-  );
+  const confirmation = key === "enrollment-confirmation";
+  const [fees, portrait, sessions] = await Promise.all([
+    ctx
+      .records("fees")
+      .then((records) =>
+        records.filter((fee) => eligible.has(String(fee.class))),
+      ),
+    confirmation ? null : profilePortrait(student, config),
+    key === "student-profile" ? ctx.records("attendance") : null,
+  ]);
+  const attendance = sessions
+    ? attendanceFigures(sessions.flatMap((session) => session.entries))
+    : null;
   return {
+    filenameId: student.username,
+    ...(confirmation
+      ? {
+          notice: `Current enrollment records confirm that ${person(student)} is enrolled in the classes listed below.`,
+        }
+      : {}),
+    ...(attendance
+      ? {
+          metrics: [
+            ["Current classes", groups.length],
+            ["Recorded attendance", attendance.rate],
+            ["Outstanding on listed fees", money(outstanding(fees))],
+          ],
+        }
+      : {}),
     sections: [
-      studentDetails(student, { full: key !== "enrollment-confirmation" }),
+      { ...studentDetails(student, { full: !confirmation }), photo: portrait },
       ...(ctx.selectedClass && groups.length
         ? [
             classDetails(ctx.selectedClass, refs, {
@@ -197,11 +298,20 @@ export async function classDocument(key, ctx) {
         ["Classes", classes.length],
         ["Active", classes.filter((group) => group.status === "Active").length],
       ],
-      sections: [classTable(classes, refs, "Class schedules")],
+      sections: [
+        ...(key === "class-summary" ? [await classActivity(ctx, classes)] : []),
+        classTable(classes, refs, "Class schedules"),
+      ],
     };
   }
   const group = ctx.selectedClass;
   return {
+    filenameId: group.code,
+    ...(ctx.actor.role === "student"
+      ? {}
+      : {
+          metrics: [["Currently enrolled", group.students.length]],
+        }),
     sections: [
       classDetails(group, refs, {
         contact: true,

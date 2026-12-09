@@ -2,17 +2,19 @@ import { queryResource, readResource } from "../queries.js";
 import { instituteToday } from "../../utils/dates.js";
 import { fail } from "../../utils/errors.js";
 
-export const money = (minor) =>
-  `LKR ${new Intl.NumberFormat("en-LK", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(minor / 100)}`;
+const lkr = new Intl.NumberFormat("en-LK", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+export const money = (minor) => `LKR ${lkr.format(minor / 100)}`;
 export const total = (rows, key) =>
   rows.reduce((sum, row) => sum + row[key], 0);
 export const recordDate = (value) =>
   value ? instituteToday(new Date(value)) : "";
 export const person = (row) => row?.profile?.name || "";
 export const balance = (fee) => fee.amountMinor - fee.paidMinor;
+export const outstanding = (fees) =>
+  total(fees, "amountMinor") - total(fees, "paidMinor");
 export const paymentStatus = (fee) =>
   balance(fee) === 0 ? "Paid" : fee.paidMinor ? "Partially paid" : "Unpaid";
 export const details = (title, rows) => ({
@@ -63,12 +65,10 @@ export function schedule(group) {
 
 export async function documentContext(actor, filters) {
   const read = (resource, value) => readResource(resource, actor, value);
-  const student = filters.student
-    ? await read("students", filters.student)
-    : null;
-  const selectedClass = filters.class
-    ? await read("classes", filters.class)
-    : null;
+  const [student, selectedClass] = await Promise.all([
+    filters.student ? read("students", filters.student) : null,
+    filters.class ? read("classes", filters.class) : null,
+  ]);
   let lookups;
   const references = () =>
     (lookups ??= Promise.all(
@@ -149,16 +149,17 @@ export function classTable(
   groups,
   refs,
   title = "Tuition classes",
-  { enrollment = false } = {},
+  { enrollment = false, counts = false } = {},
 ) {
   return table(
     title,
     [
       ["Class / subject", "*"],
-      ["Teacher", 105],
-      ["Schedule", 116],
-      ["Location", 65],
-      [enrollment ? "Enrollment" : "Status", 59],
+      ["Teacher", 88],
+      ["Schedule", 103],
+      ["Location", 54],
+      [enrollment ? "Enrollment" : "Status", 55],
+      ...(counts ? [["Enrolled", 54]] : []),
     ],
     groups.map((group) => [
       [
@@ -176,6 +177,7 @@ export function classTable(
       schedule(group),
       group.room,
       enrollment ? `Enrolled\n${group.status}` : group.status,
+      ...(counts ? [group.students.length] : []),
     ]),
   );
 }
@@ -221,7 +223,7 @@ export function teacherDetails(teacher) {
 }
 
 export function feeTable(fees, refs, { wide = false } = {}) {
-  return table(
+  const section = table(
     "Fee obligations",
     [
       ...(wide
@@ -238,7 +240,10 @@ export function feeTable(fees, refs, { wide = false } = {}) {
       ["Status", 60],
     ],
     fees.map((fee) => {
-      const student = person(refs.students.get(String(fee.student)));
+      const account = refs.students.get(String(fee.student));
+      const student = [person(account), account?.username]
+        .filter(Boolean)
+        .join("\n");
       const group = refs.classes.get(String(fee.class));
       return [
         ...(wide
@@ -256,4 +261,15 @@ export function feeTable(fees, refs, { wide = false } = {}) {
       ];
     }),
   );
+  if (fees.length)
+    section.total = [
+      "Total",
+      ...(wide ? ["", ""] : []),
+      "",
+      money(total(fees, "amountMinor")),
+      money(total(fees, "paidMinor")),
+      money(outstanding(fees)),
+      "",
+    ];
+  return section;
 }
