@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 const schema = z.object({
-  INSTITUTE_NAME: z.string().trim().min(1).max(100).default("Ziyora Institute"),
+  INSTITUTE_NAME: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .default("Ziyora Educational Institute"),
   INSTITUTE_ADDRESS: z
     .string()
     .trim()

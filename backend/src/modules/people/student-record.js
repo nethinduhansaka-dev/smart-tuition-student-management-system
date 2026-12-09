@@ -12,6 +12,7 @@ import { fail } from "../../utils/errors.js";
 import { instituteSettings } from "../../config/institute.js";
 import { instituteToday } from "../../utils/dates.js";
 import { imageKeyPattern, imageUrl } from "../profile-image/storage.js";
+import { defaultAvatarName } from "../profile-image/defaults.js";
 
 const recordUnavailable = () =>
   fail(
@@ -40,22 +41,27 @@ export function studentCardIdentity(student, origin) {
     student: student.profile?.name || student.username,
     registration: student.username,
     grade: student.profile?.grade,
+    defaultAvatar: defaultAvatarName("student", student.profile?.gender),
     scanUrl: new URL(`/scan/${student.id}`, origin).href,
   };
 }
 
-export const recordPhotoUrl = (id, updatedAt) =>
-  `/api/v1/students/${id}/record/photo?v=${new Date(updatedAt).getTime()}`;
+export function recordPhotoUrl(id, updatedAt) {
+  const version = new Date(updatedAt).getTime();
+  return `/api/v1/students/${id}/record/photo${Number.isFinite(version) ? `?v=${version}` : ""}`;
+}
 
 export async function readStudentIdCard(actor, id, config) {
   if (actor.role !== "admin" && actor.id !== id.toLowerCase())
     recordUnavailable();
   const student = withId(await studentProfile(id));
-  const { name, address } = config.institute ?? instituteSettings();
+  const { name, address, academicYear } =
+    config.institute ?? instituteSettings();
   const photo = imageUrl(student.profileImage);
   return {
     ...studentCardIdentity(student, config.origin),
     institute: { name, address },
+    academicYear: academicYear ?? null,
     issued: instituteToday(),
     photoUrl:
       photo && actor.role === "admin"
@@ -109,7 +115,7 @@ export async function readStudentRecord(actor, id) {
       createdAt: student.createdAt,
       updatedAt: student.updatedAt,
       photoUrl: imageKeyPattern.test(student.profileImage || "")
-        ? `/api/v1/students/${student._id}/record/photo`
+        ? recordPhotoUrl(student._id, student.updatedAt)
         : null,
     },
     classes: groups.map((group) => ({

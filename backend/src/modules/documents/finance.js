@@ -10,6 +10,7 @@ import {
   feeTable,
   groupBy,
   money,
+  outstanding,
   paymentStatus,
   person,
   studentDetails,
@@ -91,15 +92,7 @@ function feeMetrics(fees) {
   return [
     ["Total assessed", money(total(fees, "amountMinor"))],
     ["Paid against fees", money(total(fees, "paidMinor"))],
-    [
-      "Outstanding balance",
-      money(
-        total(
-          fees.map((fee) => ({ amount: balance(fee) })),
-          "amount",
-        ),
-      ),
-    ],
+    ["Outstanding balance", money(outstanding(fees))],
   ];
 }
 
@@ -121,9 +114,13 @@ const paymentTable = (payments, refs, wide) =>
           ]),
       ["Method", 80],
       ["Amount paid", 82],
+      ["Status", 61],
     ],
     payments.map((payment) => {
-      const student = person(refs.students.get(String(payment.student)));
+      const account = refs.students.get(String(payment.student));
+      const student = [person(account), account?.username]
+        .filter(Boolean)
+        .join("\n");
       const group = refs.classes.get(String(payment.class));
       return [
         payment.date,
@@ -135,6 +132,7 @@ const paymentTable = (payments, refs, wide) =>
             ]),
         payment.method,
         money(payment.amountMinor),
+        "Recorded",
       ];
     }),
   );
@@ -144,30 +142,31 @@ export async function financeDocument(key, ctx) {
     const receipt = await paymentReceipt(ctx.actor, ctx.filters.payment);
     return {
       reference: receipt.number,
+      highlight: "Amount received",
       signature: "Authorized signature",
       metrics: [
         ["Total fee", money(receipt.totalMinor)],
-        ["This payment", money(receipt.amountMinor)],
+        ["Amount received", money(receipt.amountMinor)],
         ["Balance after payment", money(receipt.balanceMinor)],
       ],
       sections: [
-        details("Student", [
+        details("Student and class", [
           ["Name", receipt.student.name],
           ["Registration ID", receipt.student.registration],
           ["Parent / guardian", receipt.student.guardian],
+          ["Class", className(receipt.group)],
+          ["Subject", receipt.class.subject],
+          ["Grade", receipt.class.grade],
         ]),
-        classDetails(receipt.group, {
-          subjects: new Map([[receipt.subject.id, receipt.subject]]),
-          teachers: new Map([[receipt.teacher.id, receipt.teacher]]),
-        }),
         details("Payment details", [
-          ["Payment date", receipt.date],
-          ["Fee description / period", receipt.feeDescription],
+          ["Paid on", receipt.date],
+          ["Fee / period", receipt.feeDescription],
           ["Due date", receipt.dueDate],
-          ["Payment method", receipt.method],
-          ["Payment reference", receipt.reference],
-          ["Paid through this receipt", money(receipt.paidMinor)],
-          ["Fee status after payment", receipt.status],
+          ["Method", receipt.method],
+          ["Transaction", "Recorded"],
+          ["Reference", receipt.reference],
+          ["Cumulative paid", money(receipt.paidMinor)],
+          ["Fee status", receipt.status],
         ]),
       ],
     };
@@ -179,10 +178,11 @@ export async function financeDocument(key, ctx) {
     const group = await ctx.read("classes", String(fee.class));
     return {
       reference: fee.id,
+      highlight: "Amount due",
       metrics: [
         ["Total fee", money(fee.amountMinor)],
         ["Amount paid", money(fee.paidMinor)],
-        ["Outstanding balance", money(balance(fee))],
+        ["Amount due", money(balance(fee))],
       ],
       sections: [
         studentDetails(student),
@@ -190,6 +190,7 @@ export async function financeDocument(key, ctx) {
         details("Fee obligation", [
           ["Description / period", fee.description],
           ["Due date", fee.dueDate],
+          ["Amount due", money(balance(fee))],
           ["Payment status", paymentStatus(fee)],
         ]),
       ],
@@ -236,13 +237,20 @@ export async function financeDocument(key, ctx) {
         ]),
       );
     }
-    return { metrics: feeMetrics(fees), sections };
+    return {
+      metrics: feeMetrics(fees),
+      sections,
+      highlight: "Outstanding balance",
+    };
   }
   const payments = await ctx.records("payments");
   const metrics = [
     ["Payments", payments.length],
     ["Total collected", money(total(payments, "amountMinor"))],
   ];
+  const fees = key === "student-payments" ? await ctx.records("fees") : null;
+  if (fees)
+    metrics.push(["Outstanding on selected fees", money(outstanding(fees))]);
   const classes = new Set(payments.map((payment) => String(payment.class)));
   const grouping =
     key === "monthly-income"
@@ -250,9 +258,42 @@ export async function financeDocument(key, ctx) {
       : key === "daily-collections"
         ? (row) => row.date
         : null;
+  const collectionRows = grouping
+    ? [...groupBy(payments, grouping)].sort(([a], [b]) => a.localeCompare(b))
+    : [];
+  const recent = collectionRows
+    .slice(-6)
+    .map(([period, rows]) => [period, total(rows, "amountMinor")]);
+  const maximum = Math.max(0, ...recent.map(([, amount]) => amount));
   const sections = [
     ...(ctx.student ? [studentDetails(ctx.student)] : []),
     ...(ctx.selectedClass ? [classDetails(ctx.selectedClass, refs)] : []),
+    ...(fees
+      ? [
+          details("Reporting basis", [
+            ["Payments", "Selected by recorded payment date."],
+            [
+              "Outstanding",
+              "Current balances of fees due within the selected dates.",
+            ],
+          ]),
+        ]
+      : []),
+    ...(maximum > 0
+      ? [
+          {
+            title:
+              collectionRows.length > 6
+                ? "Collections | latest 6 recorded periods"
+                : "Collections by period",
+            bars: recent.map(([period, amount]) => [
+              period,
+              amount / maximum,
+              money(amount),
+            ]),
+          },
+        ]
+      : []),
     ...(grouping
       ? [
           table(
@@ -266,25 +307,23 @@ export async function financeDocument(key, ctx) {
               ["Bank transfer", 82],
               ["Total", 92],
             ],
-            [...groupBy(payments, grouping)]
-              .sort(([a], [b]) => a.localeCompare(b))
-              .map(([period, rows]) => [
-                period,
-                rows.length,
-                money(
-                  total(
-                    rows.filter((row) => row.method === "Cash"),
-                    "amountMinor",
-                  ),
+            collectionRows.map(([period, rows]) => [
+              period,
+              rows.length,
+              money(
+                total(
+                  rows.filter((row) => row.method === "Cash"),
+                  "amountMinor",
                 ),
-                money(
-                  total(
-                    rows.filter((row) => row.method === "Bank Transfer"),
-                    "amountMinor",
-                  ),
+              ),
+              money(
+                total(
+                  rows.filter((row) => row.method === "Bank Transfer"),
+                  "amountMinor",
                 ),
-                money(total(rows, "amountMinor")),
-              ]),
+              ),
+              money(total(rows, "amountMinor")),
+            ]),
           ),
         ]
       : [paymentTable(payments, refs, key === "payment-history")]),
@@ -297,5 +336,5 @@ export async function financeDocument(key, ctx) {
         ]
       : []),
   ];
-  return { metrics, sections };
+  return { metrics, sections, highlight: "Total collected" };
 }
