@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 export default function useAction() {
   const lock = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  async function run(task, success = "Changes saved.") {
+  async function run(task, success = "Changes saved.", key = true) {
     if (lock.current) return;
     lock.current = true;
-    setBusy(true);
+    setPending(key);
     setError("");
     setMessage("");
     try {
@@ -19,8 +19,16 @@ export default function useAction() {
       return undefined;
     } finally {
       lock.current = false;
-      setBusy(false);
+      setPending(null);
     }
   }
-  return { run, busy, error, message, setError, setMessage };
+  return {
+    run,
+    busy: pending !== null,
+    pending,
+    error,
+    message,
+    setError,
+    setMessage,
+  };
 }
