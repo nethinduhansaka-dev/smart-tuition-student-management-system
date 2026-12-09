@@ -8,75 +8,23 @@ import {
   InfoRows,
   Notice,
   PageTitle,
+  Avatar,
   SearchBox,
   Stats,
   EmptyState,
 } from "../components/ui";
 import { Profile } from "../components/Records";
+import { PageLoader } from "../components/Loading";
 import { nameOf, className, moneyMinor } from "../lib/records";
-import { useData } from "../data/store";
-import { useSession } from "../data/session";
+import { loadData, useData, useDataState } from "../data/store";
+import { useRecordLoading } from "../data/recordLoading";
 import { api } from "../lib/api";
-import { exportPDF, match } from "../lib/utils";
+import { match } from "../lib/utils";
+import { DocumentActions } from "../components/DocumentPreview";
 
-export function StudentDashboard() {
-  const d = useData();
-  const { user } = useSession();
-  const s = d.summary;
-  return (
-    <>
-      <PageTitle
-        title={`Welcome, ${user.profile.name}`}
-        subtitle="Your classes, academic records and payments"
-      />
-      <Stats
-        items={[
-          { label: "Registered Classes", value: s.classes, icon: "book" },
-          {
-            label: "Recorded Attendance",
-            value: s.attendance.recorded,
-            icon: "check",
-          },
-          { label: "Published Results", value: s.results, icon: "file" },
-          {
-            label: "Outstanding Fees",
-            value: moneyMinor(s.finance.outstandingMinor),
-            icon: "money",
-            danger: s.finance.outstandingMinor > 0,
-          },
-        ]}
-      />
-      <div className="stack">
-        <div className="grid-two">
-          <Card title="Class Schedule">
-            <InfoRows
-              rows={d.classes.map((c) => [
-                c.name,
-                `${c.day} ${c.startTime}–${c.endTime}`,
-              ])}
-            />
-            <Button variant="ghost" to="/student/class-schedule">
-              View Schedule
-            </Button>
-          </Card>
-          <Card title="Recent Notices">
-            {d.announcements.slice(0, 4).map((n) => (
-              <div className="notification-list" key={n.id}>
-                <strong>{n.title}</strong>
-                <p>{n.content}</p>
-                <small>{n.date}</small>
-              </div>
-            ))}
-            {!d.announcements.length && <p>No notices.</p>}
-          </Card>
-        </div>
-        <Card title="Published Results">
-          <ResultTable />
-        </Card>
-      </div>
-    </>
-  );
-}
+const receiptBrandAssets =
+  (import.meta.env?.BASE_URL ?? "/") + "images/branding/";
+
 export function StudentProfile() {
   return <Profile />;
 }
@@ -124,7 +72,15 @@ export function ClassDetails() {
   const c = d.classes.find((c) => c.id === id);
   return c ? (
     <>
-      <PageTitle title="Class Details" subtitle={c.name} />
+      <PageTitle title="Class Details" subtitle={c.name}>
+        <Button
+          variant="outline"
+          icon="file"
+          to={`/student/documents?type=class-information&class=${c.id}`}
+        >
+          Class PDF
+        </Button>
+      </PageTitle>
       <Card>
         <InfoRows
           rows={[
@@ -174,7 +130,7 @@ export function TeacherDirectory() {
       />
       <div className="grid-two">
         {d.teachers.map((t) => (
-          <Card key={t.id} title={t.profile.name}>
+          <Card key={t.id} title={t.profile.name} action={<Avatar user={{ ...t, role: "teacher" }} alt="" loading="lazy" />}>
             <InfoRows
               rows={[
                 ["Specialisation", t.profile.specialisation || "—"],
@@ -196,7 +152,11 @@ export function ClassFees() {
       <PageTitle
         title="Class Fees"
         subtitle="Fees explicitly recorded by your institute"
-      />
+      >
+        <Button icon="upload" to="/student/upload-payment-slip">
+          Upload Payment Slip
+        </Button>
+      </PageTitle>
       <Stats
         items={[
           { label: "Total Fees", value: moneyMinor(f.assessedMinor) },
@@ -217,6 +177,7 @@ export function ClassFees() {
             "Paid",
             "Due Date",
             "Status",
+            "Invoice",
           ]}
           rows={d.fees.map((f) => [
             f.description,
@@ -227,6 +188,12 @@ export function ClassFees() {
             <Badge>
               {f.paidMinor === f.amountMinor ? "Paid" : "Outstanding"}
             </Badge>,
+            <Button
+              variant="outline"
+              to={`/student/documents?type=fee-invoice&fee=${f.id}`}
+            >
+              Invoice PDF
+            </Button>,
           ])}
         />
       </Card>
@@ -241,7 +208,7 @@ export function StudentAttendance() {
       <Stats
         items={["present", "absent", "late"].map((status) => ({
           label: status[0].toUpperCase() + status.slice(1),
-          value: d.summary.attendance[status],
+          value: d.summary?.attendance[status],
         }))}
       />
       <Card title="Attendance Records">
@@ -263,7 +230,10 @@ function ResultTable() {
   const d = useData();
   return (
     <DataTable
-      headers={["Assessment", "Class", "Date", "Mark", "Maximum"]}
+      label="Published examination results"
+      cardOnMobile
+      emptyMessage="No published results yet."
+      headers={["Assessment", "Class", "Date", "Mark", "Maximum", "Rank"]}
       rows={d.examinations.flatMap((e) =>
         e.results.map((r) => [
           e.name,
@@ -271,6 +241,7 @@ function ResultTable() {
           e.date,
           r.mark,
           e.maxMarks,
+          r.rank == null ? "—" : `${r.rank} of ${e.rankedCount}`,
         ]),
       )}
     />
@@ -290,13 +261,28 @@ export function StudentResults() {
   );
 }
 export function StudentRank() {
+  const { loading } = useDataState();
+  function refresh() {
+    loadData().catch(() => {});
+  }
+  useEffect(refresh, []);
   return (
     <>
-      <PageTitle title="Rank" />
-      <Notice kind="warning">
-        Class ranking is not available until the institute confirms its ranking
-        and privacy rules.
-      </Notice>
+      <PageTitle
+        title="Rank"
+        subtitle="Your position among students with a mark in each published exam"
+      >
+        <Button variant="outline" loading={loading} onClick={refresh}>
+          Refresh Results
+        </Button>
+      </PageTitle>
+      <Card>
+        <ResultTable />
+        <p className="receipt-note">
+          Equal marks share a rank. If two students tie for first, the next
+          student ranks third.
+        </p>
+      </Card>
     </>
   );
 }
@@ -316,6 +302,7 @@ export function AcademicPerformance() {
 }
 export function Notifications() {
   const d = useData();
+  const loading = useRecordLoading();
   return (
     <>
       <PageTitle title="Notifications" />
@@ -329,7 +316,11 @@ export function Notifications() {
             </div>
           ))}
         </div>
-        {!d.announcements.length && <EmptyState title="No notices" />}
+        {loading ? (
+          <PageLoader compact label="Loading notices…" />
+        ) : (
+          !d.announcements.length && <p>No notices.</p>
+        )}
       </Card>
     </>
   );
@@ -373,17 +364,6 @@ export function PaymentHistory() {
     </>
   );
 }
-export function UploadSlip() {
-  return (
-    <>
-      <PageTitle title="Upload Payment Slip" />
-      <Notice kind="warning">
-        Payment-slip submission is not enabled. Contact the institute to have
-        your payment recorded and receive a receipt.
-      </Notice>
-    </>
-  );
-}
 export function OnlinePayment() {
   return (
     <>
@@ -397,55 +377,86 @@ export function OnlinePayment() {
 }
 export function Receipt() {
   const { id, role } = useParams();
-  const [state, setState] = useState({ data: null, error: "" });
+  const [request, setRequest] = useState(0);
+  const [result, setResult] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
-    api(`/payments/${id}/receipt`, { signal: controller.signal })
-      .then((r) => setState({ data: r.data, error: "" }))
-      .catch((e) => {
-        if (e.name !== "AbortError") setState({ data: null, error: e.message });
-      });
+    const { signal } = controller;
+    // Let Strict Mode discard the rehearsal effect before starting a request.
+    queueMicrotask(async () => {
+      if (signal.aborted) return;
+      let data = null;
+      let error = "";
+      try {
+        ({ data } = await api(`/payments/${id}/receipt`, { signal }));
+      } catch (failure) {
+        error = failure.message;
+      } finally {
+        if (!signal.aborted) setResult({ id, request, data, error });
+      }
+    });
     return () => controller.abort();
-  }, [id]);
-  const p = state.data;
+  }, [id, request]);
+  const state = result?.id === id && result.request === request ? result : null;
+  const p = state?.data;
   return (
     <>
       <PageTitle title="Payment Receipt" />
-      {state.error ? (
-        <Notice kind="error">{state.error}</Notice>
-      ) : !p ? (
-        <p role="status">Loading receipt…</p>
+      {!state ? (
+        <PageLoader label="Loading receipt…" />
+      ) : state.error || !p ? (
+        <Card>
+          <Notice kind="error">
+            {state.error || "The receipt was not found."}
+          </Notice>
+          <Button variant="outline" onClick={() => setRequest(request + 1)}>
+            Retry
+          </Button>
+        </Card>
       ) : (
-        <Card title="Ziyora Institute — Payment Receipt">
+        <Card title="Payment details">
+          <picture className="institute-logo payment-receipt-logo">
+            <source
+              srcSet={receiptBrandAssets + "ziyora-logo.webp"}
+              type="image/webp"
+            />
+            <img
+              src={receiptBrandAssets + "ziyora-logo.png"}
+              width="620"
+              height="620"
+              alt="Ziyora Educational Institute"
+            />
+          </picture>
           <InfoRows
             rows={[
               ["Receipt number", p.number],
               ["Student", p.student.name],
-              ["Student ID", p.student.id],
-              ["Amount", moneyMinor(p.amountMinor)],
+              ["Registration ID", p.student.registration || p.student.id],
+              ["Parent / guardian", p.student.guardian],
+              ["Class", p.class?.name],
+              ["Subject", p.class?.subject],
+              ["Teacher", p.class?.teacher],
+              ["Fee description", p.feeDescription],
+              [
+                "Total fee",
+                p.totalMinor === undefined
+                  ? undefined
+                  : moneyMinor(p.totalMinor),
+              ],
+              ["This payment", moneyMinor(p.amountMinor)],
+              [
+                "Balance after payment",
+                p.balanceMinor === undefined
+                  ? undefined
+                  : moneyMinor(p.balanceMinor),
+              ],
+              ["Fee status after payment", p.status],
               ["Payment date", p.date],
               ["Method", p.method],
               ["Reference", p.reference || "—"],
-            ]}
+            ].filter(([, value]) => value)}
           />
           <div className="form-actions">
-            <Button
-              onClick={() =>
-                exportPDF(`Receipt ${p.number}`, [
-                  `Student: ${p.student.name}`,
-                  `Receipt: ${p.number}`,
-                  `Amount: ${moneyMinor(p.amountMinor)}`,
-                  `Date: ${p.date}`,
-                  `Method: ${p.method}`,
-                  `Reference: ${p.reference || "—"}`,
-                ])
-              }
-            >
-              Download PDF
-            </Button>
-            <Button variant="outline" onClick={() => window.print()}>
-              Print
-            </Button>
             <Button
               variant="ghost"
               to={
@@ -457,9 +468,14 @@ export function Receipt() {
               Back to Payments
             </Button>
           </div>
+          <DocumentActions
+            key={p.number}
+            type="payment-receipt"
+            filters={{ payment: p.number }}
+            title="Payment Receipt"
+          />
         </Card>
       )}
     </>
   );
-  
 }

@@ -1,93 +1,25 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  ActionFields,
   Button,
   Card,
   DataTable,
   Field,
-  InfoRows,
   Notice,
   PageTitle,
   Stats,
 } from "../components/ui";
 import { Feedback } from "../components/Records";
+import { DataLoader } from "../components/Loading";
 import { nameOf, className, moneyMinor } from "../lib/records";
 import { useData } from "../data/store";
 import { allRecords } from "../lib/api";
 import useAction from "../hooks/useAction";
-import { exportCSV, exportPDF } from "../lib/utils";
+import { exportCSV } from "../lib/utils";
+import { DocumentPreview } from "../components/DocumentPreview";
+import useDocument from "../hooks/useDocument";
 import { MarksEntry } from "./Teacher";
 
-export function AdminDashboard() {
-  const d = useData();
-  const s = d.summary;
-  return (
-    <>
-      <PageTitle
-        title="Admin Dashboard"
-        subtitle="Institutional records and operational summary"
-      />
-      <Stats
-        items={[
-          { label: "Students", value: s.students, icon: "users" },
-          { label: "Teachers", value: s.teachers, icon: "badge" },
-          { label: "Classes", value: s.classes, icon: "book" },
-          {
-            label: "Collected",
-            value: moneyMinor(s.finance.collectedMinor),
-            icon: "money",
-          },
-        ]}
-      />
-      <div className="stack">
-        <div className="grid-two">
-          <Card title="Quick Actions">
-            <div className="form-actions">
-              <Button to="/admin/register-student">Register Student</Button>
-              <Button to="/admin/create-class" variant="outline">
-                Create Class
-              </Button>
-              <Button to="/admin/record-payment" variant="outline">
-                Record Payment
-              </Button>
-            </div>
-          </Card>
-          <Card title="Attendance Summary">
-            <InfoRows
-              rows={Object.entries(s.attendance).map(([label, value]) => [
-                label,
-                value,
-              ])}
-            />
-          </Card>
-        </div>
-        <Card title="Recent Payments">
-          <DataTable
-            headers={["Student", "Amount", "Date", "Receipt"]}
-            rows={d.payments.slice(0, 5).map((p) => [
-              nameOf(d.students, p.student),
-              moneyMinor(p.amountMinor),
-              p.date,
-              <Button variant="outline" to={`/admin/receipt/${p.id}`}>
-                View Receipt
-              </Button>,
-            ])}
-          />
-        </Card>
-        <Card title="Classes">
-          <DataTable
-            headers={["Class", "Teacher", "Students", "Schedule"]}
-            rows={d.classes.map((c) => [
-              c.code,
-              nameOf(d.teachers, c.teacher),
-              c.students.length,
-              `${c.day} ${c.startTime}–${c.endTime}`,
-            ])}
-          />
-        </Card>
-      </div>
-    </>
-  );
-}
 export function FinancialInformation() {
   const d = useData();
   const f = d.summary.finance;
@@ -145,69 +77,86 @@ export function SystemAnalytics() {
 }
 export function Reports() {
   const a = useAction();
+  const document = useDocument();
   const d = useData();
   const [preview, setPreview] = useState([]);
+  const [hasPreview, setHasPreview] = useState(false);
+  const request = useRef(null);
+  useEffect(() => () => request.current?.abort(), []);
   async function generate(e, kind) {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.currentTarget));
-    const format = e.nativeEvent.submitter.value;
-    a.run(async () => {
-      const rows = await allRecords(`/reports/${kind}`, v);
-      const flat = rows.flatMap((r) =>
-        kind === "attendance"
-          ? r.entries.map((x) => ({
-              date: r.date,
-              class: className(d, r.class),
-              student: nameOf(d.students, x.student),
-              status: x.status,
-            }))
-          : kind === "examinations"
-            ? r.results.map((x) => ({
+    const format = e.nativeEvent.submitter?.value || "pdf";
+    if (format === "pdf") {
+      const types = {
+        students: ["student-directory", "Student Directory"],
+        attendance: ["daily-attendance", "Daily Attendance Report"],
+        payments: ["payment-history", "Payment History Report"],
+        examinations: ["examination-results", "Examination Results Report"],
+      };
+      const [type, title] = types[kind];
+      await document.open(type, v, title, kind);
+      return;
+    }
+    a.run(
+      async () => {
+        document.clear();
+        document.action.setError("");
+        const controller = new AbortController();
+        request.current = controller;
+        const rows = await allRecords(`/reports/${kind}`, v, {
+          signal: controller.signal,
+        });
+        const flat = rows.flatMap((r) =>
+          kind === "attendance"
+            ? r.entries.map((x) => ({
                 date: r.date,
-                examination: r.name,
                 class: className(d, r.class),
                 student: nameOf(d.students, x.student),
-                mark: x.mark,
-                maximum: r.maxMarks,
-                published: r.published,
+                status: x.status,
               }))
-            : kind === "payments"
-              ? [
-                  {
-                    date: r.date,
-                    receipt: r.id,
-                    student: nameOf(d.students, r.student),
-                    amount: moneyMinor(r.amountMinor),
-                    method: r.method,
-                  },
-                ]
-              : [
-                  {
-                    username: r.username,
-                    name: r.profile.name,
-                    status: r.status,
-                    createdAt: r.createdAt,
-                  },
-                ],
-      );
-      setPreview(flat);
-      if (!flat.length) return;
-      if (format === "csv") exportCSV(kind, flat);
-      else
-        exportPDF(
-          kind,
-          flat.map((r) =>
-            Object.entries(r)
-              .map(([k, v]) => `${k}: ${v}`)
-              .join(" | "),
-          ),
+            : kind === "examinations"
+              ? r.results.map((x) => ({
+                  date: r.date,
+                  examination: r.name,
+                  class: className(d, r.class),
+                  student: nameOf(d.students, x.student),
+                  mark: x.mark,
+                  maximum: r.maxMarks,
+                  published: r.published,
+                }))
+              : kind === "payments"
+                ? [
+                    {
+                      date: r.date,
+                      receipt: r.id,
+                      student: nameOf(d.students, r.student),
+                      amount: moneyMinor(r.amountMinor),
+                      method: r.method,
+                    },
+                  ]
+                : [
+                    {
+                      username: r.username,
+                      name: r.profile.name,
+                      status: r.status,
+                      createdAt: r.createdAt,
+                    },
+                  ],
         );
-    }, "Report retrieved.");
+        setPreview(flat);
+        setHasPreview(true);
+        if (flat.length) exportCSV(kind, flat);
+      },
+      "Report retrieved.",
+      `${kind}:${format}`,
+    );
   }
   return (
     <>
       <PageTitle title="Reports" />
       <Feedback action={a} />
+      <Feedback action={document.action} />
       <div className="grid-two">
         {["students", "attendance", "payments", "examinations"].map((kind) => (
           <Card
@@ -215,42 +164,57 @@ export function Reports() {
             title={`${kind[0].toUpperCase() + kind.slice(1)} Report`}
           >
             <form onSubmit={(e) => generate(e, kind)}>
-              <div className="form-grid">
-                <Field label="From" name="from" type="date" required />
-                <Field label="To" name="to" type="date" required />
-              </div>
-              <p className="receipt-note">
-                {kind === "students"
-                  ? "Filters registration date."
-                  : "Filters the recorded event date."}
-              </p>
-              <div className="form-actions">
-                <Button type="submit" value="pdf" disabled={a.busy}>
-                  Generate PDF
-                </Button>
-                <Button
-                  variant="outline"
-                  type="submit"
-                  value="csv"
-                  disabled={a.busy}
-                >
-                  Export CSV
-                </Button>
-              </div>
+              <ActionFields disabled={a.busy || document.action.busy}>
+                <div className="form-grid">
+                  <Field label="From" name="from" type="date" required />
+                  <Field label="To" name="to" type="date" required />
+                </div>
+                <p className="receipt-note">
+                  {kind === "students"
+                    ? "Filters registration date."
+                    : "Filters the recorded event date."}
+                </p>
+                <div className="form-actions">
+                  <Button
+                    type="submit"
+                    value="pdf"
+                    loading={document.action.pending === kind}
+                  >
+                    Preview PDF
+                  </Button>
+                  <Button
+                    variant="outline"
+                    type="submit"
+                    value="csv"
+                    loading={a.pending === `${kind}:csv`}
+                  >
+                    Export CSV
+                  </Button>
+                </div>
+              </ActionFields>
             </form>
           </Card>
         ))}
       </div>
-      <Card title="Last Report Preview" className="mt-5">
-        <DataTable
-          headers={preview[0] ? Object.keys(preview[0]) : ["Records"]}
-          rows={preview.map(Object.values)}
-        />
-      </Card>
+      <DocumentPreview preview={document.preview} onClose={document.clear} />
+      {!document.preview && !document.action.busy && (
+        <Card title="CSV Report Preview" className="mt-5">
+          {a.busy && <DataLoader label="Retrieving report…" />}
+          <DataTable
+            headers={preview[0] ? Object.keys(preview[0]) : ["Records"]}
+            rows={preview.map(Object.values)}
+            loading={a.busy}
+            emptyMessage={
+              hasPreview
+                ? "No records match this report’s date range."
+                : "Generate a report to preview the results."
+            }
+          />
+        </Card>
+      )}
     </>
   );
 }
 export function ExaminationResults() {
   return <MarksEntry admin update />;
 }
-
