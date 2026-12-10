@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="theme-color" content="#010180" />
+    <script src="/theme-init.js"></script>
+    <link rel="stylesheet" href="/assets/institute-logo.css" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Ziyora" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Smart Tuition Student Management System for Ziyora Educational Institute students, teachers, and administrators." />
+    <title>STSMS — Ziyora Educational Institute</title>
+    <style>
+      .app-startup {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 12px;
+        background: #fff;
+        color: #010180;
+        font: 500 1rem system-ui, sans-serif;
+      }
+      .dark .app-startup { background: #152019; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="app-startup" role="status">
+        <span class="ziyora-logo ziyora-logo--mark" role="img" aria-label="Ziyora Educational Institute">
+          <span class="ziyora-logo__mark" aria-hidden="true">
+            <i class="ziyora-logo__navy"></i><i class="ziyora-logo__red"></i><i class="ziyora-logo__z"></i>
+          </span>
+        </span>
+        <span>Loading…</span>
+      </div>
+    </div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

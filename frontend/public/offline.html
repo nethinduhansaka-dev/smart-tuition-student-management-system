@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#010180">
+  <script src="/theme-init.js"></script>
+  <link rel="stylesheet" href="/assets/institute-logo.css">
+  <link rel="icon" href="/favicon.ico">
+  <title>Offline · Ziyora Educational Institute</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: light-dark(#f2f3f1,#152019); }
+    main { max-width: 26rem; margin: 1rem; padding: 2rem; border-radius: 20px; background: Canvas; color: CanvasText; }
+    h1 { line-height: 1.15; }
+    button { padding: .7rem 1.2rem; border: 0; border-radius: 2rem; background: #17663e; color: white; font: inherit; cursor: pointer; }
+  </style>
+</head>
+<body><main>
+  <span class="ziyora-logo" role="img" aria-label="Ziyora Educational Institute">
+    <span class="ziyora-logo__mark" aria-hidden="true">
+      <i class="ziyora-logo__navy"></i><i class="ziyora-logo__red"></i><i class="ziyora-logo__z"></i>
+    </span>
+    <span class="ziyora-logo__name">ZIYORA</span>
+    <span class="ziyora-logo__sub">Educational Institute</span>
+  </span>
+  <h1>You’re offline</h1>
+  <p>Reconnect to view your records and use the student management system.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</main></body>
+</html>

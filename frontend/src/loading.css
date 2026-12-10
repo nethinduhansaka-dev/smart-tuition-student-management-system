@@ -1,0 +1,148 @@
+.action-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.loading-spinner {
+  display: inline-block;
+  inline-size: 1.05em;
+  block-size: 1.05em;
+  flex: none;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: stsms-spin 0.75s linear infinite;
+}
+
+.button[aria-busy="true"] {
+  opacity: 0.78;
+  cursor: progress;
+}
+
+.data-loader {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-block-size: 2.5rem;
+  color: var(--accent-ink);
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.page-loader .loader-lines {
+  display: grid;
+  gap: 0.85rem;
+  margin-block: 0.7rem 0.3rem;
+  max-inline-size: 28rem;
+}
+
+.loader-lines .skeleton:nth-child(2) {
+  inline-size: 70%;
+}
+.loader-lines .skeleton:nth-child(3) {
+  inline-size: 48%;
+}
+
+.skeleton {
+  --skeleton-fill: color-mix(in srgb, var(--border) 76%, var(--accent-soft));
+  --skeleton-highlight: color-mix(in srgb, var(--card) 68%, var(--accent-soft));
+  position: relative;
+  display: block;
+  overflow: hidden;
+  inline-size: 100%;
+  block-size: 0.85rem;
+  border-radius: 0.35rem;
+  background: var(--skeleton-fill);
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    var(--skeleton-highlight) 50%,
+    transparent 80%
+  );
+  animation: stsms-shimmer 1.45s ease-in-out infinite;
+}
+
+.table-skeleton-row .skeleton {
+  inline-size: 78%;
+  max-inline-size: 11rem;
+}
+.table-skeleton-row:nth-child(even) .skeleton-line {
+  inline-size: 62%;
+}
+.table-skeleton-row .skeleton-button {
+  inline-size: min(100%, 5.5rem);
+  block-size: 1.8rem;
+  border-radius: 999px;
+}
+.table-skeleton-row td {
+  min-inline-size: 4rem;
+}
+.table-skeleton-row td::before {
+  visibility: hidden;
+}
+.skeleton-stat-body .skeleton-icon {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 50%;
+  flex: none;
+}
+.skeleton-stat-body .skeleton-value {
+  inline-size: min(55%, 6rem);
+  block-size: 1.5rem;
+}
+.skeleton-metric {
+  inline-size: 3rem;
+}
+.stat-featured .skeleton {
+  --skeleton-fill: color-mix(in srgb, currentColor 20%, transparent);
+  --skeleton-highlight: color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.stats-grid:not(:has(.skeleton)) .stat,
+.table-wrap table:not([aria-busy]) tbody {
+  animation: stsms-reveal 0.16s ease-out both;
+}
+
+@keyframes stsms-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes stsms-shimmer {
+  from {
+    transform: translateX(-100%);
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+  to {
+    transform: translateX(100%);
+    opacity: 0.45;
+  }
+}
+@keyframes stsms-reveal {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner,
+  .skeleton::after,
+  .stats-grid:not(:has(.skeleton)) .stat,
+  .table-wrap table:not([aria-busy]) tbody {
+    animation: none;
+  }
+}

@@ -1,0 +1,34 @@
+.document-preview {
+  margin-top: 1rem;
+}
+.document-frame {
+  display: block;
+  width: 100%;
+  height: clamp(25rem, 68vh, 56rem);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--muted-surface);
+}
+.document-help {
+  margin-block: 0.5rem 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.payment-receipt-logo {
+  display: block;
+  width: 96px;
+  max-width: 100%;
+  height: auto;
+  flex-shrink: 0;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: white;
+}
+
+.payment-receipt-logo > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+}
